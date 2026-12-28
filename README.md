@@ -65,13 +65,13 @@ A [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/c
 
 - Audio and camera video are processed in memory on your Mac. They are never saved or uploaded.
 - **English titles**, on by default, looks up English names for Japanese songs. It sends the title and artist to Apple's public catalog. Turn it off and nothing is sent.
-- The stream format is read from the local system log.
+- The stream format and the Bluetooth codec are read from the local system log.
 
 ## Limitations
 
 - How far outside your head the sound seems depends on your ears, your headphones and the recording.
 - Bluetooth is lossy, so a Hi-Res Lossless source does not reach Bluetooth headphones as Hi-Res.
-- The format display relies on undocumented log messages and needs an administrator account. A macOS update may break it.
+- The format and Bluetooth codec displays rely on undocumented log messages and need an administrator account. A macOS update may break them.
 
 ## Credits and license
 
