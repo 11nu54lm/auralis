@@ -487,7 +487,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         text(q.label,L+w/2,586,12,q.lossless?[NSColor colorWithSRGBRed:.1 green:.07 blue:.2 alpha:1]:ink(.95),1);
         text(q.detail,L+w+8,586,13,ink(.95));
     }
-    text(demo?@"Bluetooth  ·  44.1 kHz":song.output,R,586,13,ink(.95),2);
+    text(demo?@"Bluetooth AAC  ·  44.1 kHz":song.output,R,586,13,ink(.95),2);
 
     BOOL live_=connected || demo;
     [self section:demo?@"TEST SIGNAL INPUT":@"SOURCE INPUT PROCESSING" y:624 state:live_?@"ACTIVE":@"STANDBY" lit:live_];

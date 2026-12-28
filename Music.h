@@ -45,7 +45,9 @@ struct MusicEvents {
     NSArray *lastKey;
     NSData *cover;
     NSString *kind;
-    double retry,hz;
+    CodecReader *codec;
+    Song *shown;
+    double retry,hz,missed;
     int kbps;
 }
 @property(atomic,strong) Song *snapshot;
@@ -54,27 +56,46 @@ struct MusicEvents {
 @end
 @implementation MusicBridge
 -(instancetype)init{
-    if((self=[super init]))queue=dispatch_queue_create("local.audio.Auralis.music",DISPATCH_QUEUE_SERIAL);
+    if((self=[super init])){queue=dispatch_queue_create("local.audio.Auralis.music",DISPATCH_QUEUE_SERIAL);codec=[CodecReader new];}
     return self;
 }
+// Between two songs Music briefly has no current track. Keep the last song for up to 4 s, so
+// the window goes straight to the next one. After that the song is really gone.
+-(Song*)missing:(Song*)s at:(double)now{
+    if(!missed)missed=now;
+    if(shown && now-missed<4){
+        Song *k=[Song new];
+        k.title=shown.title;k.artist=shown.artist;k.album=shown.album;k.kind=shown.kind;
+        k.rate=shown.rate;k.bitrate=shown.bitrate;k.art=shown.art;
+        k.seconds=shown.seconds;k.length=shown.length;k.when=shown.when;
+        k.playing=shown.playing;k.available=shown.available;k.output=s.output;
+        return k;
+    }
+    shown=nil;lastKey=nil;cover=nil;
+    return s;
+}
+-(Song*)found:(Song*)s{shown=s;missed=0;return s;}
 -(Song*)read:(OSType)command position:(double)position{
     Song *s=[Song new];
-    s.output=outputLink();
+    Output o=outputNow();
+    s.output=linkText(o,[codec codecFor:o]);
     auto music=[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Music"].firstObject;
-    if(!music){s.reason=@"Open Music to begin";lastKey=nil;cover=nil;return s;}
+    if(!music){s.reason=@"Open Music to begin";shown=nil;missed=0;lastKey=nil;cover=nil;return s;}
     MusicEvents m{[AE descriptorWithProcessIdentifier:music.processIdentifier]};
     if(command=='setd')m.send('core','setd',propertySpec('pPos'),[AE descriptorWithDouble:position]);
     else if(command)m.send('hook',command);
     AE *play=m.get('pPlS');
     if(!play){
-        s.reason=m.error==-1743?@"Allow control of Music in System Settings":@"Connecting to Music…";
-        return s;
+        if(m.error==-1743){shown=nil;s.reason=@"Allow control of Music in System Settings";return s;}
+        s.reason=@"Connecting to Music…";
+        return [self missing:s at:NSProcessInfo.processInfo.systemUptime];
     }
     s.available=YES;s.playing=play.enumCodeValue=='kPSP';
     AE *track=propertySpec('pTrk');
     s.title=m.get('pnam',track).stringValue;
     if(!s.title.length){
-        s.reason=@"Choose a song to play";lastKey=nil;cover=nil;return s;
+        s.reason=@"Choose a song to play";
+        return [self missing:s at:NSProcessInfo.processInfo.systemUptime];
     }
     s.artist=m.get('pArt',track).stringValue?:@"";
     s.album=m.get('pAlb',track).stringValue?:@"";
@@ -95,7 +116,7 @@ struct MusicEvents {
         retry=s.when+6;
     }
     s.art=cover;
-    return s;
+    return [self found:s];
 }
 -(void)request:(OSType)command position:(double)position{
     if(!command && self.pending)return;
