@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.audio.Auralis</string>
+<key>CFBundleExecutable</key><string>Auralis</string>
+<key>CFBundleName</key><string>Auralis</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleDisplayName</key><string>Auralis</string>
+<key>CFBundleShortVersionString</key><string>0.15.0</string>
+<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleIconFile</key><string>Auralis.icns</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
+<key>NSAppleEventsUsageDescription</key><string>Auralis shows the current track, artwork and position from Music, and controls playback.</string>
+<key>NSCameraUsageDescription</key><string>Auralis uses the camera to follow which way your head turns. Video is analyzed on this Mac and never saved.</string>
+<key>NSCameraUseContinuityCameraDeviceType</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Auralis measures and plays audio from Music or a test signal in real time. Audio is never saved.</string>
+</dict></plist>
