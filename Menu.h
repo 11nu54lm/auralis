@@ -6,7 +6,7 @@
 #include "Head.h"
 static Scope scope;
 static bool connected=false,requested=false,demo=false;
-static int selected=6; // profile at launch
+static int selected=0; // profile at launch
 static NSString *route=@"Not connected";
 static NSString *notice=@"Play something in Music, then connect";
 static bool matching=true;
@@ -125,6 +125,27 @@ static NSString *levelText(double v){return v>1e-6?[NSString stringWithFormat:@"
 constexpr int pulses=96; // beat history, 20 ms per slot, enough for the width of the full screen view
 constexpr int statusBars=5; // menu bar glyph
 #include "Stage.h"
+// text() for a line that may be too long: it goes round, with soft edges. t: seconds on screen.
+static void ticker(NSString *str,double x,double base,double size,NSColor *color,double limit,double t,NSColor *second=nil){
+    double w=widthOf(str,size);
+    if(w<=limit){text(str,x,base,size,color,0,limit,second);return;}
+    double round=w+size*.9,d=slide(t,round,size*1.1),e=size*.4/(limit+2);
+    CGContextRef c=NSGraphicsContext.currentContext.CGContext;
+    CGRect box=CGRectMake(x-2,base-size*1.3,limit+2,size*1.8);
+    CGContextSaveGState(c);
+    CGContextBeginTransparencyLayerWithRect(c,box,nullptr);
+    CGContextClipToRect(c,box);
+    text(str,x-d,base,size,color,0,0,second);
+    text(str,x-d+round,base,size,color,0,0,second);
+    CGContextSetBlendMode(c,kCGBlendModeDestinationIn);
+    auto space=CGColorSpaceCreateDeviceGray();
+    const CGFloat colors[]={0,1-unit(d/(size*.4)),0,1,0,1,0,0},places[]={0,e,1-e,1};
+    auto g=CGGradientCreateWithColorComponents(space,colors,places,4);
+    CGContextDrawLinearGradient(c,g,box.origin,CGPointMake(CGRectGetMaxX(box),box.origin.y),0);
+    CGGradientRelease(g);CGColorSpaceRelease(space);
+    CGContextEndTransparencyLayer(c);
+    CGContextRestoreGState(c);
+}
 constexpr double L=37,R=393,inset=65; // page margins, row indent
 @interface Waves : NSView {
     std::vector<Extrema> live,curves[4];
@@ -147,6 +168,8 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     HeadTracker *tracker;
     NSButton *recenter;
     BOOL reduced,still,detail,charts;
+    NSString *rolled; // title on screen, and since when
+    double rolledAt;
     double nudge,opened; // how far opening moved the window left, and to where
     SceneView *scene;
 }
@@ -156,6 +179,8 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 @property(nonatomic,strong) Stage *stage; // full screen view, set while it is open
 -(void)tick;
 -(void)coast;
+-(void)backdrop:(NSRect)box;
+-(NSString*)device;
 -(Feed)feed:(double)now;
 -(void)zoom:(NSSegmentedControl*)sender;
 -(void)page:(id)sender;
@@ -224,11 +249,17 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 // on the CPU as well would hold the full screen view back to a few frames per second.
 -(void)setNeedsDisplay:(BOOL)flag{if(!flag || !self.stage)[super setNeedsDisplay:flag];}
 -(void)setNeedsDisplayInRect:(NSRect)r{if(!self.stage)[super setNeedsDisplayInRect:r];}
+-(void)backdrop:(NSRect)box{
+    if(ambience.last<0)ambience.update(NSProcessInfo.processInfo.systemUptime,reduced);
+    ambience.draw(box);
+}
+-(NSString*)device{return demo?@"WH-1000XM6":heard.device?:@"";}
 -(Feed)feed:(double)now{
     BOOL has=song.title.length>0;
     NSArray<NSString*> *names=finder.names;
-    NSArray *words=!has?@[@"Auralis",demo?@"Offline test":(song.reason?:@"Loading track info…"),@""]:
-        names?@[names[0],names[1],names[2]]:@[song.title,song.artist?:@"",song.album?:@""];
+    NSString *device=style.device?self.device:@"";
+    NSArray *words=!has?@[@"Auralis",demo?@"Offline test":(song.reason?:@"Loading track info…"),@"",device]:
+        names?@[names[0],names[1],names[2],device]:@[song.title,song.artist?:@"",song.album?:@"",device];
     double ahead=reduced?0:std::clamp(now-lastWeave,0.,.1)*(.45+1.5*level+5.5*kick);
     return {now,kick,air,level,phase+ahead,reduced?ambience.to:ambience.current(now),envelope,pulse,cover,words,reduced,(BOOL)(has && song.playing)};
 }
@@ -520,22 +551,32 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     shadow.shadowColor=[NSColor colorWithWhite:0 alpha:.35];shadow.shadowBlurRadius=9;shadow.shadowOffset=NSZeroSize;
     [shadow set];
     NSUInteger cut=0;
+    double now=NSProcessInfo.processInfo.systemUptime;
+    if(![title isEqual:rolled]){rolled=title;rolledAt=now;}
+    double t=still || reduced?0:now-rolledAt; // back at the start while nothing plays
     if(natural*36/70>R-L){ // too long for one large line: wrap once
         size=36;
         auto setter=CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:title
             attributes:@{(id)kCTFontAttributeName:face(size)}]);
         cut=CTTypesetterSuggestLineBreak(setter,0,R-L);
         CFRelease(setter);
+    }
+    if(cut && !reduced && widthOf([title substringFromIndex:cut],size)>R-L){ // two lines are not enough either
+        cut=0;size=50;
+    }
+    if(cut){
         NSString *head=[[title substringToIndex:cut] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         text(head,L-bearing(head,size),356,size,NSColor.whiteColor,0,R-L);
     }
     NSString *tail=[title substringFromIndex:cut];
-    text(tail,L-bearing(tail,size),398,size,NSColor.whiteColor,0,R-L);
+    if(reduced)text(tail,L-bearing(tail,size),398,size,NSColor.whiteColor,0,R-L);
+    else ticker(tail,L-bearing(tail,size),398,size,NSColor.whiteColor,R-L+2,t);
     [NSGraphicsContext restoreGraphicsState];
     NSString *sub=artist.length && album.length?[NSString stringWithFormat:@"%@ - %@",artist,album]:
                   artist.length?artist:album;
     if(!has)sub=demo?@"Offline test":(song.reason?:@"Loading track info…");
-    text(sub,L,435,20,tinted(cool),0,R-L,tinted(pale(warm,.6)));
+    if(reduced)text(sub,L,435,20,tinted(cool),0,R-L,tinted(pale(warm,.6)));
+    else ticker(sub?:@"",L,435,20,tinted(cool),R-L,t,tinted(pale(warm,.6)));
 
     double f=slider.maxValue>0?slider.doubleValue/slider.maxValue:0;
     double half=widthOf(timeText(current),12)/2;
@@ -689,6 +730,7 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
     }
     return cut;
 }
+#include "Options.h"
 // Hosts the full screen view. Esc and ⌃⌘F leave it.
 @interface StageWindow : NSWindow
 @end
@@ -712,6 +754,7 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
     double pointed; // when the pointer last moved
     id awake;       // keeps the display on
     double due;     // next frame of the full screen view
+    double moved;   // last move, for the settings button
     BOOL waiting;   // the window was open and comes back afterwards
     std::array<int,statusBars> drawn;
     double refreshed;
@@ -721,6 +764,8 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) StageWindow *theater;
 @property(nonatomic,strong) Waves *view;
+@property(nonatomic,strong) OptionsPanel *options;
+@property(nonatomic,strong) NSButton *gear; // over the visualizer while the pointer moves
 @property(nonatomic,strong) NSPopUpButton *profiles,*panelProfiles; // same choice, player and panel
 @property(nonatomic,strong) NSSegmentedControl *gain;
 @property(nonatomic,strong) NSSlider *head;
@@ -751,7 +796,17 @@ static Monitor *controls;
     self.theater.appearance=self.window.appearance;
     self.theater.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
     self.theater.delegate=self;
-    self.theater.contentView=stage;
+    NSView *both=[[NSView alloc] initWithFrame:stage.frame];
+    both.wantsLayer=YES;
+    stage.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    self.gear=[NSButton buttonWithImage:[[NSImage imageWithSystemSymbolName:@"gearshape.fill" accessibilityDescription:@"Visualizer Settings"]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:18 weight:NSFontWeightMedium]] target:self action:@selector(adjust:)];
+    self.gear.bordered=NO;self.gear.contentTintColor=NSColor.whiteColor;self.gear.toolTip=@"Visualizer Settings (⌘,)";
+    self.gear.frame=NSMakeRect(stage.frame.size.width-64,24,40,40);
+    self.gear.autoresizingMask=NSViewMinXMargin|NSViewMaxYMargin;
+    self.gear.wantsLayer=YES;self.gear.layer.backgroundColor=CGColorCreateSRGB(.07,.05,.13,.5);self.gear.layer.cornerRadius=20;
+    [both addSubview:stage];[both addSubview:self.gear];
+    self.theater.contentView=both;
     [self.theater setFrame:screen.frame display:NO];
     self.view.stage=stage;
     waiting=self.window.visible;
@@ -765,7 +820,8 @@ static Monitor *controls;
     self.view.stage=nil;
     self.theater.delegate=nil;
     [self.theater orderOut:nil];
-    self.theater=nil;
+    self.theater=nil;self.gear=nil;
+    [self.options close];
     [self keepAwake:NO];
     self.view.needsDisplay=YES;
     if(waiting)[self show:nil];
@@ -774,7 +830,31 @@ static Monitor *controls;
     [self.window orderOut:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [self.theater makeKeyAndOrderFront:nil]; // so that Esc arrives here
-    [self.theater makeFirstResponder:self.theater.contentView];
+    [self.theater makeFirstResponder:self.view.stage];
+}
+-(void)adjust:(id)sender{ // settings, over the visualizer if it is open
+    if(self.options.visible){[self.options close];return;}
+    if(!self.options){
+        self.options=[[OptionsPanel alloc] initWithContentRect:NSMakeRect(0,0,optionsW,optionsH)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskFullSizeContentView
+            backing:NSBackingStoreBuffered defer:NO];
+        self.options.title=@"Visualizer Settings";
+        self.options.titleVisibility=NSWindowTitleHidden;self.options.titlebarAppearsTransparent=YES;
+        self.options.releasedWhenClosed=NO;self.options.hidesOnDeactivate=NO;
+        self.options.appearance=self.window.appearance;
+        self.options.movableByWindowBackground=YES;
+        self.options.level=NSFloatingWindowLevel;
+        self.options.collectionBehavior=NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorMoveToActiveSpace;
+        OptionsView *v=[[OptionsView alloc] initWithFrame:NSMakeRect(0,0,optionsW,optionsH)];
+        v.source=self.view;
+        self.options.contentView=v;
+    }
+    ((OptionsView*)self.options.contentView).device=self.view.device;
+    self.options.contentView.needsDisplay=YES;
+    NSRect in=self.theater?self.theater.frame:self.window.visible?self.window.frame:NSScreen.mainScreen.visibleFrame;
+    [self.options setFrameOrigin:NSMakePoint(NSMidX(in)-optionsW/2,NSMidY(in)-optionsH/2)];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.options makeKeyAndOrderFront:nil];
 }
 -(void)windowDidExitFullScreen:(NSNotification*)note{[self leave];}
 -(void)windowDidFailToEnterFullScreen:(NSWindow*)window{[self leave];}
@@ -788,8 +868,15 @@ static Monitor *controls;
     if(!self.theater)return;
     double now=NSProcessInfo.processInfo.systemUptime;
     NSPoint p=NSEvent.mouseLocation;
-    if(!NSEqualPoints(p,pointer)){pointer=p;pointed=now;}
+    if(!NSEqualPoints(p,pointer)){pointer=p;pointed=moved=now;}
     else if(pointed>0 && now-pointed>2 && self.theater.keyWindow && NSPointInRect(p,self.theater.frame)){[NSCursor setHiddenUntilMouseMoves:YES];pointed=0;}
+    CGFloat seen=now-moved<2.2 || self.options.visible?1:0;
+    if(self.gear.alphaValue!=seen)self.gear.alphaValue=seen;
+    if(self.gear.hidden!=(seen==0))self.gear.hidden=seen==0;
+    if(self.options.visible){
+        OptionsView *v=(OptionsView*)self.options.contentView;
+        if(![v.device isEqual:self.view.device]){v.device=self.view.device;v.needsDisplay=YES;}
+    }
     [self keepAwake:(self.theater.occlusionState&NSWindowOcclusionStateVisible) && [self.view feed:now].playing];
 }
 -(BOOL)applicationShouldHandleReopen:(NSApplication*)app hasVisibleWindows:(BOOL)visible{
@@ -885,6 +972,8 @@ static Monitor *controls;
     [menu addItemWithTitle:@"Show Window" action:@selector(show:) keyEquivalent:@""].target=self;
     NSMenuItem *wide=[menu addItemWithTitle:@"Full Screen Visualizer" action:@selector(full:) keyEquivalent:@"f"];
     wide.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagControl;wide.target=self;
+    NSMenuItem *adjust=[menu addItemWithTitle:@"Visualizer Settings…" action:@selector(adjust:) keyEquivalent:@","];
+    adjust.target=self;
     [menu addItem:NSMenuItem.separatorItem];
     NSArray *names=@[@"Bypass",@"8030A (No EQ)",@"A   XM6 Reference",@"B   Warmer Bass, Softer Treble",
                      @"C   More Reflections (from B)",@"D   Extended Bass (from B)",@"E   Centered & Clearer (from D)"];
@@ -972,6 +1061,7 @@ static Monitor *controls;
     self.track.frame=NSMakeRect(L,444,112,26);self.track.font=face(14);
     self.track.toolTip=@"Keeps the speakers in place while you turn your head. Video is analyzed on this Mac and never saved.";
     if(!demo){
+        style.load();
         self.roomy.doubleValue=roomAmount=[NSUserDefaults.standardUserDefaults doubleForKey:@"room"];
         self.voice.doubleValue=centerAmount=[NSUserDefaults.standardUserDefaults doubleForKey:@"center"];
         self.fit.doubleValue=earFit=[NSUserDefaults.standardUserDefaults doubleForKey:@"earFit"];
@@ -992,7 +1082,6 @@ static Monitor *controls;
         [self.window setContentSize:NSMakeSize(pageW*scale,pageH*scale)];
     }
     [self.window center];
-    if(!demo){self.track.state=NSControlStateValueOn;[self track:self.track];} // on by default
     if(!demo)[self show:nil]; // previews stay off screen and never take the keyboard
 
 }
@@ -1030,6 +1119,8 @@ static Monitor *controls;
         if(event){
             if(event.type==NSEventTypeKeyDown && (event.modifierFlags&NSEventModifierFlagCommand) &&
                [event.charactersIgnoringModifiers isEqualToString:@"q"]){done=1;break;}
+            if(event.type==NSEventTypeKeyDown && (event.modifierFlags&NSEventModifierFlagCommand) &&
+               [event.charactersIgnoringModifiers isEqualToString:@","]){[self adjust:nil];continue;}
             [NSApp sendEvent:event];
         }
         if(halfway && until.timeIntervalSinceNow<=0){ // one extra frame between two ticks

@@ -7,8 +7,33 @@
 // The page is 932 units high like the player's, and as wide as the screen allows.
 // Metal draws the background and the ribbons, Core Animation the cover and the letters.
 constexpr double moveTime=1.7,goneTime=.75;
-constexpr double textOrder[3]={0,.45,.7}; // title, artist, album
+constexpr double textOrder[4]={0,.45,.7,.9}; // title, artist, album, output device
 enum Effect {scrambled,traced,effects};
+struct Choices { // chosen in the settings panel
+    int layouts=7;       // one bit each
+    double hold=45;      // seconds per layout
+    int effect=-1;       // -1 for a random one
+    bool scroll=true;    // long titles move, else they wrap
+    bool device=false;   // name of the output device
+    void load(){
+        NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"visualizer"];
+        if(!d)return;
+        layouts=[d[@"layouts"] intValue]&7;if(!layouts)layouts=7;
+        hold=std::clamp([d[@"hold"] doubleValue],15.,120.);
+        effect=std::clamp([d[@"effect"] intValue],-1,effects-1);
+        scroll=[d[@"scroll"] boolValue];device=[d[@"device"] boolValue];
+    }
+    void save(){
+        [NSUserDefaults.standardUserDefaults setObject:@{@"layouts":@(layouts),@"hold":@(hold),@"effect":@(effect),
+            @"scroll":@(scroll),@"device":@(device)} forKey:@"visualizer"];
+    }
+};
+static Choices style;
+// How far a long line has moved after t seconds: rest at the start, one round, rest again.
+static double slide(double t,double round,double speed){
+    constexpr double rest=2;
+    return std::max(0.,fmod(std::max(0.,t),rest+round/speed)-rest)*speed;
+}
 
 struct Feed { // what the player hands over each frame
     double now,kick,air,level,phase;
@@ -16,7 +41,7 @@ struct Feed { // what the player hands over each frame
     const double (*envelope)[48];
     const double *pulse;
     NSImage *cover;
-    NSArray<NSString*> *words; // title, artist, album
+    NSArray<NSString*> *words; // title, artist, album, output device or empty
     BOOL reduced,playing;
 };
 struct Shot { // everything that travels between two layouts, plain numbers so it can be blended
@@ -40,8 +65,9 @@ static Shot blend(Shot a,Shot b,double k){
     memcpy(&a,x,sizeof a);
     return a;
 }
-struct Slot {double x,base,size,limit;}; // one text line; size 0 leaves it out
+struct Slot {double x,base,size,limit;bool right=false;}; // one text line; size 0 leaves it out
 static Slot slotAt(int i,int row,double W){
+    if(row==3)return i==2?Slot{W-84,100,28,W*.4,true}:Slot{84,100,28,i?W-pageH-120:W/2-330};
     if(i==0)return row==0?Slot{W/2-356,676,150,712}:row==1?Slot{W/2-356,752,40,712}:Slot{};
     if(i==1)return row==0?Slot{84,712,W>1800?330.:236.,W-846}:row==1?Slot{84,806,40,W-pageH-120}:Slot{84,854,32,W-pageH-120};
     return row==0?Slot{84,0,470,W-168}:row==1?Slot{318,232,44,W-402}:Slot{318,277,34,W-402};
@@ -98,9 +124,15 @@ struct Letter {
     int row=0,n=0,all=1,shown=-1; // shown: 0 nothing, 1 the letter, else a symbol's tick
     bool wide=false;
 };
+struct Strip { // a line longer than its place, there twice so that it can go round
+    CALayer *__strong band=nil;
+    CAGradientLayer *__strong fade=nil;
+    double round=0,speed=0,edge=0,offset=0; // page units
+};
 struct Words {
     CALayer *__strong root=nil,*__strong title=nil;
     std::vector<Letter> letters;
+    std::vector<Strip> strips;
     int effect=scrambled;
     bool settled=false;
 };
@@ -122,14 +154,12 @@ struct Sign {id __strong path;double advance;};
     std::vector<uint8_t> pixels;
     int from,at;
     double began,finish,lastField,U,W;
-    BOOL moving;
+    BOOL moving,quiet; // quiet: Reduce Motion
 }
-@property(nonatomic) int force; // effect for tests, -1 for a random one
-@property(nonatomic) double hold; // seconds per layout
 @property(readonly) double gpu; // seconds the last frame took to draw
 @property(nonatomic,readonly) int frames;
 @property(nonatomic,readonly) double busy; // seconds the last frame took to prepare
--(void)open;
+-(void)restyle; // shows the text again after a change in the settings
 -(void)frame:(const Feed&)feed;
 -(void)test:(const Feed&)feed from:(int)a to:(int)b at:(double)seconds;
 -(NSBitmapImageRep*)picture:(const Feed&)feed scale:(double)scale;
@@ -137,7 +167,7 @@ struct Sign {id __strong path;double advance;};
 @implementation Stage
 -(instancetype)initWithFrame:(NSRect)frame{
     if((self=[super initWithFrame:frame])){
-        _force=-1;_hold=45;from=at=0;began=-1;lastField=-5;
+        from=at=0;began=-1;lastField=-5;
         device=MTLCreateSystemDefaultDevice();
         NSError *error=nil;
         id<MTLLibrary> library=[device newLibraryWithSource:stageShader options:nil error:&error];
@@ -317,6 +347,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
     double one=widthOf(str,100)/100;
     *size=std::min(s.size,s.limit/std::max(.01,one));
     if(*size>=s.size*.51)return @[str];
+    if(style.scroll && !quiet){*size=std::min(s.size,s.limit/5.5);return @[str];} // a few letters always fit
     NSArray *best=nil;double least=1e9;
     for(NSNumber *cut in [self breaks:str]){
         auto space=NSCharacterSet.whitespaceCharacterSet;
@@ -329,12 +360,11 @@ static NSString *trimmed(NSString *str,double size,double limit){
     double room=s.limit*1.01; // widths do not scale exactly with the size
     return @[trimmed(best[0],*size,room),trimmed(best[1],*size,room)];
 }
--(void)line:(NSString*)str x:(double)x base:(double)base size:(double)size row:(int)row first:(int)first all:(int)all color:(const Palette&)p into:(Words&)w{
+-(void)line:(NSString*)str x:(double)x base:(double)base size:(double)size row:(int)row first:(int)first all:(int)all color:(const Palette&)p on:(CALayer*)parent into:(Words&)w{
     Tint cool=pale(p[1],.6),warm=pale(p[0],.84);
     double scale=self.window?self.window.backingScaleFactor:2;
     NSFont *font=face(size*U);
     CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:str attributes:@{NSFontAttributeName:font}]);
-    CALayer *parent=row?w.root:w.title;
     int n=first;
     for(id item in (__bridge NSArray*)CTLineGetGlyphRuns(line)){
         CTRunRef run=(__bridge CTRunRef)item;
@@ -349,7 +379,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
             g.row=row;g.n=n;g.all=all;g.size=size*U;g.advance=advance[i].width;g.wide=advance[i].width>size*U*.9;
             CGPoint point=CGPointMake(x*U+spot[i].x,(pageH-base)*U+spot[i].y);
             CGPathRef path=CTFontCreatePathForGlyph(used,glyph[i],nullptr);
-            CGColorRef color=(row==0?NSColor.whiteColor:tinted(row==2?cool:cool*(1-double(n)/all)+warm*(double(n)/all))).CGColor;
+            CGColorRef color=(row==0?NSColor.whiteColor:tinted(row==3?pale(p[1],.82):row==2?cool:cool*(1-double(n)/all)+warm*(double(n)/all))).CGColor;
             auto shape=[&]{
                 CAShapeLayer *l=[CAShapeLayer layer];
                 l.contentsScale=scale;l.position=point;l.hidden=YES;
@@ -380,6 +410,39 @@ static NSString *trimmed(NSString *str,double size,double limit){
     }
     CFRelease(line);
 }
+-(void)move:(Strip&)s to:(double)offset{
+    s.offset=offset;
+    s.band.transform=CATransform3DMakeTranslation(-offset*U,0,0);
+    CGColorRef left=CGColorCreateGenericGray(0,1-unit(offset/s.edge));
+    CGColorRef black=CGColorGetConstantColor(kCGColorBlack);
+    s.fade.colors=@[(__bridge id)left,(__bridge id)black,(__bridge id)black,(__bridge id)CGColorGetConstantColor(kCGColorClear)];
+    CGColorRelease(left);
+}
+// Like line:, but a text wider than its place goes on a strip that can move.
+-(void)place:(NSString*)str x:(double)x base:(double)base size:(double)size limit:(double)limit row:(int)row first:(int)first all:(int)all color:(const Palette&)p into:(Words&)w{
+    CALayer *parent=row?w.root:w.title;
+    double wide=widthOf(str,size*U)/U;
+    if(wide<=limit*1.01 || !style.scroll || quiet){
+        [self line:trimmed(str,size,limit*1.01) x:x base:base size:size row:row first:first all:all color:p on:parent into:w];
+        return;
+    }
+    Strip s;
+    double lead=size*.05;
+    s.round=wide+size*.9;s.speed=size*(row?1.5:1.1);s.edge=size*.4;
+    CGRect box=CGRectMake((x-lead)*U,(pageH-base-size*.5)*U,(limit+lead)*U,size*1.9*U);
+    CALayer *place=[CALayer layer];
+    place.frame=box;place.bounds=box; // the letters keep their page coordinates
+    s.band=[CALayer layer];s.band.frame=s.band.bounds=box;
+    s.fade=[CAGradientLayer layer];s.fade.frame=box;
+    s.fade.startPoint=CGPointMake(0,.5);s.fade.endPoint=CGPointMake(1,.5);
+    double e=s.edge/(limit+lead);
+    s.fade.locations=@[@0,@(e),@(1-e),@1];
+    place.mask=s.fade;
+    [place addSublayer:s.band];[parent addSublayer:place];
+    for(int k=0;k<2;k++)[self line:str x:x+k*s.round base:base size:size row:row first:first all:all color:p on:s.band into:w];
+    [self move:s to:0];
+    w.strips.push_back(s);
+}
 -(Words)compose:(NSArray<NSString*>*)str layout:(int)i effect:(int)effect color:(const Palette&)p{
     Words w;
     w.effect=effect;w.root=[CALayer layer];w.title=[CALayer layer];
@@ -394,7 +457,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
     double base=(i==2?880-.24*size:s.base)-(rows.count-1)*size*1.02;
     int n=0,all=(int)MAX(1,[rows componentsJoinedByString:@""].length);
     for(NSString *row in rows){
-        [self line:row x:s.x-bearing(row,size) base:base size:size row:0 first:n all:all color:p into:w];
+        [self place:row x:s.x-bearing(row,size) base:base size:size limit:s.limit row:0 first:n all:all color:p into:w];
         n+=row.length;base+=size*1.02;
     }
     NSString *artist=str[1],*album=str[2];
@@ -402,12 +465,12 @@ static NSString *trimmed(NSString *str,double size,double limit){
         artist=artist.length && album.length?[NSString stringWithFormat:@"%@ - %@",artist,album]:artist.length?artist:album;
         album=@"";
     }else if(!artist.length){artist=album;album=@"";}
-    for(int row=1;row<3;row++){
-        NSString *t=row==1?artist:album;
+    for(int row=1;row<4;row++){
+        NSString *t=row==1?artist:row==2?album:str[3];
         s=slotAt(i,row,W);
         if(!t.length)continue;
-        t=trimmed(t,s.size,s.limit);
-        [self line:t x:s.x base:s.base size:s.size row:row first:0 all:(int)t.length color:p into:w];
+        if(s.right)s.x-=std::min(s.limit,widthOf(t,s.size*U)/U);
+        [self place:t x:s.x base:s.base size:s.size limit:s.limit row:row first:0 all:(int)t.length color:p into:w];
     }
     return w;
 }
@@ -500,12 +563,12 @@ static NSString *trimmed(NSString *str,double size,double limit){
         g.fill.path=(__bridge CGPathRef)g.path;
     }
     w.title.shadowOpacity=.35;
-    w.root.shouldRasterize=YES;
+    w.root.shouldRasterize=w.strips.empty();
     w.settled=true;
 }
 
 // ---- Turns
--(void)open{began=-1;lastField=-5;}
+-(void)restyle{began=-1;}
 -(void)layout{
     [super layout];
     double height=self.bounds.size.height/pageH;
@@ -527,10 +590,12 @@ static NSString *trimmed(NSString *str,double size,double limit){
     old=now;
     NSArray<NSString*> *before=words;
     from=at;at=to;moving=from!=at;words=[str copy];began=time;finish=0;
-    int effect=self.force>=0?self.force:(int)arc4random_uniform(effects);
+    int effect=style.effect>=0?style.effect:(int)arc4random_uniform(effects);
     if(old.root && old.effect!=effect){ // leave the way the next text arrives
         [old.root removeFromSuperlayer];
+        auto strips=old.strips;
         old=[self compose:before layout:from effect:effect color:p];
+        for(size_t i=0;i<std::min(strips.size(),old.strips.size());i++)[self move:old.strips[i] to:strips[i].offset];
         [self.layer insertSublayer:old.root below:over];
         [self settle:old];
     }
@@ -563,7 +628,10 @@ static NSString *trimmed(NSString *str,double size,double limit){
 }
 // Sets the layers for one moment and returns the blended layout.
 -(Shot)pose:(const Feed&)f{
-    if(f.reduced && at){at=0;began=-1;} // one still layout
+    if(f.reduced!=quiet){quiet=f.reduced;began=-1;}
+    int first=0;
+    while(!(style.layouts>>first&1))first++;
+    if((quiet && at!=first) || !(style.layouts>>at&1)){at=first;began=-1;} // Reduce Motion keeps one layout
     if(began<0){
         [old.root removeFromSuperlayer];[now.root removeFromSuperlayer];
         old=Words();now=Words();from=at;
@@ -573,7 +641,11 @@ static NSString *trimmed(NSString *str,double size,double limit){
     BOOL done=finish>0;
     if(done){
         if(![words isEqual:f.words])[self turn:at words:f.words color:f.color now:f.now];
-        else if(!f.reduced && e>self.hold)[self turn:(at+1)%layouts words:f.words color:f.color now:f.now];
+        else if(!f.reduced && e>style.hold){
+            int to=at;
+            do to=(to+1)%layouts;while(!(style.layouts>>to&1));
+            [self turn:to words:f.words color:f.color now:f.now];
+        }
         e=f.now-began;
     }
     [self setCover:f.cover animated:!f.reduced && shownCover!=nil];
@@ -587,6 +659,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
         else{[old.root removeFromSuperlayer];old.root.hidden=YES;}
         if([self play:now at:e-begin leaving:false] && e>start+moveTime){finish=e;old=Words();}
     }
+    if(finish>0 && !quiet)for(auto &s:now.strips)[self move:s to:slide(e-finish,s.round,s.speed)];
     Shot s=blend(shotAt(from,W),shotAt(at,W),moving?glide((e-start)/moveTime):1);
     CGRect box=CGRectMake(s.x*U,(pageH-s.y-s.side)*U,s.side*U,s.side*U);
     shade.frame=cover.frame=box;
@@ -604,7 +677,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
     double t0=CACurrentMediaTime();
     [CATransaction begin];[CATransaction setDisableActions:YES];
     Shot s=[self pose:f];
-    self.accessibilityLabel=[f.words componentsJoinedByString:@", "];
+    self.accessibilityLabel=[[f.words filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length>0"]] componentsJoinedByString:@", "];
     over.hidden=s.front<=0;
     if(f.now-lastField>=1./20){lastField=f.now;[self paint:f.reduced?0:f.now color:f.color shot:s];}
     [CATransaction commit];
@@ -630,7 +703,8 @@ static NSString *trimmed(NSString *str,double size,double limit){
     if(a!=b){
         [self pose:g];g.now+=10;[self pose:g]; // settle the first layout
         [self turn:b words:f.words color:f.color now:f.now-seconds];
-    }else{g.now=f.now-seconds;[self pose:g];}
+    }
+    for(double t=0;t<seconds;t+=.1){g.now=f.now-seconds+t;[self pose:g];}
     [CATransaction commit];
 }
 -(NSBitmapImageRep*)picture:(const Feed&)f scale:(double)scale{

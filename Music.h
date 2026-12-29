@@ -30,7 +30,7 @@ struct MusicEvents {
     AE *get(OSType code,AE *parent=nil){return send('core','getd',propertySpec(code,parent));}
 };
 @interface Song : NSObject
-@property(copy) NSString *title,*artist,*album,*reason,*kind,*output;
+@property(copy) NSString *title,*artist,*album,*reason,*kind,*output,*device; // output: how it is attached; device: its name
 @property double rate;
 @property int bitrate;
 @property(strong) NSData *art;
@@ -68,7 +68,7 @@ struct MusicEvents {
         k.title=shown.title;k.artist=shown.artist;k.album=shown.album;k.kind=shown.kind;
         k.rate=shown.rate;k.bitrate=shown.bitrate;k.art=shown.art;
         k.seconds=shown.seconds;k.length=shown.length;k.when=shown.when;
-        k.playing=shown.playing;k.available=shown.available;k.output=s.output;
+        k.playing=shown.playing;k.available=shown.available;k.output=s.output;k.device=s.device;
         return k;
     }
     shown=nil;lastKey=nil;cover=nil;
@@ -78,7 +78,7 @@ struct MusicEvents {
 -(Song*)read:(OSType)command position:(double)position{
     Song *s=[Song new];
     Output o=outputNow();
-    s.output=linkText(o,[codec codecFor:o]);
+    s.output=linkText(o,[codec codecFor:o]);s.device=o.name;
     auto music=[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Music"].firstObject;
     if(!music){s.reason=@"Open Music to begin";shown=nil;missed=0;lastKey=nil;cover=nil;return s;}
     MusicEvents m{[AE descriptorWithProcessIdentifier:music.processIdentifier]};

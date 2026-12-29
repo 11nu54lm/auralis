@@ -89,7 +89,7 @@ struct Output {
     AudioObjectID dev=0;
     UInt32 transport=0,source=0;
     Float64 rate=0;
-    NSString *__strong uid=nil;
+    NSString *__strong uid=nil,*__strong name=nil;
 };
 static Output outputNow(){
     auto read=[](AudioObjectID id,UInt32 key,UInt32 scope,auto &value){
@@ -104,6 +104,8 @@ static Output outputNow(){
     read(o.dev,kAudioDevicePropertyNominalSampleRate,kAudioObjectPropertyScopeGlobal,o.rate);
     CFStringRef uid=nullptr;
     if(read(o.dev,kAudioDevicePropertyDeviceUID,kAudioObjectPropertyScopeGlobal,uid) && uid)o.uid=CFBridgingRelease(uid);
+    CFStringRef name=nullptr;
+    if(read(o.dev,kAudioObjectPropertyName,kAudioObjectPropertyScopeGlobal,name) && name)o.name=CFBridgingRelease(name);
     return o;
 }
 static NSString *linkText(const Output &o,NSString *codec){
@@ -283,8 +285,8 @@ static int qualityCheck(){
     NSString *output=linkText(o,address?readCodec(address,o.rate):nil);
     double t=NSProcessInfo.processInfo.systemUptime;
     Finding now=readLog([NSDate dateWithTimeIntervalSinceNow:-1200]);
-    printf("log: %s %s, track began %s, read in %.2f s\noutput: %s\nquality parser %s\n",now.format.label.UTF8String?:"nothing",now.format.detail.UTF8String?:"",
+    printf("log: %s %s, track began %s, read in %.2f s\noutput: %s, %s\nquality parser %s\n",now.format.label.UTF8String?:"nothing",now.format.detail.UTF8String?:"",
         now.began?[NSDateFormatter localizedStringFromDate:now.began dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle].UTF8String:"unknown",
-        NSProcessInfo.processInfo.systemUptime-t,output.UTF8String,bad?"FAIL":"PASS");
+        NSProcessInfo.processInfo.systemUptime-t,output.UTF8String,o.name.UTF8String?:"no name",bad?"FAIL":"PASS");
     return bad!=0;
 }

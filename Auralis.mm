@@ -301,7 +301,7 @@ static int attempt(int argc,char **argv){
 }
 
 // A synthetic, silent display check. No audio session is opened in this mode.
-// --preview out.png [--frames] [--detail] [--profile 0-6] [--room 0-100] [--center 0-100] [--ear -20..20] [--cue 0-100] [--size -20..20] [--yaw -40..40] [--ir] [--stage …] [cover title artist album]
+// --preview out.png [--frames] [--detail] [--profile 0-6] [--room 0-100] [--center 0-100] [--ear -20..20] [--cue 0-100] [--size -20..20] [--yaw -40..40] [--ir] [--settings] [--style …] [--stage …] [cover title artist album]
 static void preview(int argc,char **argv){
     int k=3;
     bool frames=k<argc && !strcmp(argv[k],"--frames"); // also save out.png.N every 80 ms
@@ -331,6 +331,13 @@ static void preview(int argc,char **argv){
             ((NSSegmentedControl*)c).selectedSegment=1;[controls.view zoom:(NSSegmentedControl*)c];
         }
         ++k;
+    }
+    bool panelShot=k<argc && !strcmp(argv[k],"--settings"); // the visualizer's settings panel
+    if(panelShot)++k;
+    // --style layouts seconds effect scroll device: settings of the visualizer, as in struct Choices.
+    if(k+5<argc && !strcmp(argv[k],"--style")){
+        style.layouts=std::clamp(atoi(argv[k+1]),1,7);style.hold=atof(argv[k+2]);style.effect=std::clamp(atoi(argv[k+3]),-1,1);
+        style.scroll=atoi(argv[k+4]);style.device=atoi(argv[k+5]);k+=6;
     }
     // --stage WxH@scale from to effect seconds: one moment of the full screen view, layouts 0-2,
     // effect 0 symbols, 1 outline, 2 Reduce Motion. --stage live N seconds: the real thing on screen N, with timings.
@@ -364,7 +371,7 @@ static void preview(int argc,char **argv){
     };
     if(live){
         [controls.window setFrameOrigin:NSScreen.screens[screen].visibleFrame.origin];[controls.window orderFront:nil];
-        [controls full:nil];v.stage.hold=5;}
+        [controls full:nil];if(style.hold==45)style.hold=5;}
     std::vector<double> gaps,busy,gpu;
     double shown=0,since=0;int counted=0;
     for(double begin=NSProcessInfo.processInfo.systemUptime;NSProcessInfo.processInfo.systemUptime-begin<(live?seconds:2.5) && !done;){
@@ -395,22 +402,33 @@ static void preview(int argc,char **argv){
         for(int turn=0;turn<2;turn++){ // leave with Esc, twice
             if(turn){[controls full:nil];wait(2.5);}
             BOOL hidden=!controls.window.visible;
-            NSEvent *esc=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:controls.theater.windowNumber
-                context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53];
-            [NSApp postEvent:esc atStart:NO];wait(2.5);
+            auto escape=[&](NSWindow *w){
+                [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:w.windowNumber
+                    context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53] atStart:NO];
+            };
+            if(!turn){ // the settings panel over it, closed with Esc first
+                [controls.gear performClick:nil];wait(1);
+                BOOL over=controls.options.visible && controls.options.onActiveSpace && controls.options.keyWindow && controls.options.screen==controls.theater.screen;
+                int frames=v.stage.frames;wait(1);frames=v.stage.frames-frames;
+                escape(controls.options);wait(.5);
+                printf("settings over it=%d fps=%d, after Esc settings=%d visualizer=%d\n",over,frames,controls.options.visible,controls.theater!=nil);
+                [controls.theater makeKeyWindow];
+            }
+            escape(controls.theater);wait(2.5);
             printf("window hidden=%d, after Esc closed=%d window back=%d\n",hidden,controls.theater==nil,controls.window.visible);
         }
         return;
     }
     if(width>0){
         Stage *stage=[[Stage alloc] initWithFrame:NSMakeRect(0,0,width/scale,height/scale)];
-        stage.force=std::min(moment[2],1);
+        style.effect=std::min(moment[2],1);
         Feed f=[v feed:NSProcessInfo.processInfo.systemUptime];
         f.reduced=moment[2]==2;
         [stage test:f from:moment[0] to:moment[1] at:seconds];
         [[[stage picture:f scale:scale] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(argv[2]) atomically:YES];
         return;
     }
+    if(panelShot){[controls adjust:nil];[controls pump];v=(Waves*)controls.options.contentView;}
     save(@(argv[2]));
 }
 int main(int argc,char **argv){

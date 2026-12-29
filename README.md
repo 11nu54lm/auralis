@@ -37,9 +37,11 @@ There is also a one-page [feature overview](intro/auralis-intro.png).
   <img src="docs/images/visualizer.jpg" alt="The three visualizer layouts: cover in the middle, cover at the edge, and large title" width="760">
 </p>
 
-Three layouts take turns every 45 seconds. The text appears either as symbols that turn into letters or as outlines that fill in, picked at random. Colors come from the album cover.
+Three layouts take turns every 45 seconds. The text appears either as symbols that turn into letters or as outlines that fill in, picked at random. Long titles scroll. Colors come from the album cover.
 
 Press **⌃⌘F**, click the arrows next to the connect button, or choose *Full Screen Visualizer* in the menu bar. **Esc** closes it.
+
+Move the pointer and click the gear, or press **⌘,**, to choose the layouts, the interval, the text effect and how long titles are shown. You can also show the name of the output device.
 
 ## Requirements
 
@@ -57,7 +59,7 @@ make check     # optional, runs the audio checks
 open build/Auralis.app
 ```
 
-Start a song in Music and allow **system audio recording** when macOS asks. Camera access is only needed for head tracking. macOS may ask again after each rebuild.
+Start a song in Music and allow **system audio recording** when macOS asks. Auralis starts in **Bypass** with head tracking off, so pick a profile to hear the speakers. Camera access is only needed for head tracking. macOS may ask again after each rebuild.
 
 > [!CAUTION]
 > Lower the volume before connecting or quitting. The level changes when processing starts and stops.
