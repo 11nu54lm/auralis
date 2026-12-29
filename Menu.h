@@ -23,8 +23,8 @@ static NSFont *face(double size){
     return [NSFont fontWithName:@"Futura-CondensedMedium" size:size]?:
            [NSFont fontWithName:@"AvenirNextCondensed-Medium" size:size]?:[NSFont systemFontOfSize:size];
 }
-static double widthOf(NSString *str,double size){
-    return [str sizeWithAttributes:@{NSFontAttributeName:face(size)}].width;
+static double widthOf(NSString *str,double size,NSFont *(*type)(double)=face){
+    return [str sizeWithAttributes:@{NSFontAttributeName:type(size)}].width;
 }
 // Text is placed by baseline so that Japanese fallback fonts do not shift rows.
 // align: 0 left, 1 center, 2 right. A second color makes a horizontal gradient.
@@ -61,10 +61,10 @@ static void text(NSString *str,double x,double base,double size,NSColor *color,i
     CFRelease(line);
 }
 // Empty space before the first glyph, noticeable in large type.
-static double bearing(NSString *str,double size){
+static double bearing(NSString *str,double size,NSFont *(*type)(double)=face){
     if(!str.length)return 0;
     CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:str
-        attributes:@{(id)kCTFontAttributeName:face(size)}]);
+        attributes:@{(id)kCTFontAttributeName:type(size)}]);
     double x=CTLineGetBoundsWithOptions(line,kCTLineBoundsUseGlyphPathBounds).origin.x;
     CFRelease(line);
     return std::clamp(x,0.,size*.12);
@@ -765,6 +765,7 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
 @property(nonatomic,strong) StageWindow *theater;
 @property(nonatomic,strong) Waves *view;
 @property(nonatomic,strong) OptionsPanel *options;
+@property(nonatomic,strong) NSButton *titles; // English titles, also in the visualizer's settings
 @property(nonatomic,strong) NSButton *gear; // over the visualizer while the pointer moves
 @property(nonatomic,strong) NSPopUpButton *profiles,*panelProfiles; // same choice, player and panel
 @property(nonatomic,strong) NSSegmentedControl *gain;
@@ -847,6 +848,8 @@ static Monitor *controls;
         self.options.collectionBehavior=NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorMoveToActiveSpace;
         OptionsView *v=[[OptionsView alloc] initWithFrame:NSMakeRect(0,0,optionsW,optionsH)];
         v.source=self.view;
+        v.english.target=self;v.english.action=@selector(translate:);
+        v.english.state=self.titles.state;v.english.toolTip=self.titles.toolTip;
         self.options.contentView=v;
     }
     ((OptionsView*)self.options.contentView).device=self.view.device;
@@ -899,6 +902,7 @@ static Monitor *controls;
 -(void)translate:(NSButton*)button{
     self.view.finder.enabled=button.state==NSControlStateValueOn;
     [NSUserDefaults.standardUserDefaults setBool:self.view.finder.enabled forKey:@"englishTitles"];
+    self.titles.state=((OptionsView*)self.options.contentView).english.state=button.state;
     self.view.needsDisplay=YES;
 }
 -(void)front:(NSSlider*)slider{
@@ -1024,7 +1028,7 @@ static Monitor *controls;
     [zoom setAccessibilityLabel:@"Room view or impulse response range"];
     NSButton *match=[NSButton checkboxWithTitle:@"A-weighted level matching" target:self action:@selector(matching:)];
     match.frame=NSMakeRect(L,258,200,26);match.font=face(14);match.state=NSControlStateValueOn;
-    NSButton *titles=[NSButton checkboxWithTitle:@"English titles" target:self action:@selector(translate:)];
+    NSButton *titles=self.titles=[NSButton checkboxWithTitle:@"English titles" target:self action:@selector(translate:)];
     titles.frame=NSMakeRect(R-104,258,104,26);titles.font=face(14);
     titles.frame=NSMakeRect(R-ceil(titles.fittingSize.width),258,ceil(titles.fittingSize.width),26);
     titles.toolTip=@"Shows Japanese songs under their English catalog names. Sends the title and artist to Apple.";

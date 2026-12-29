@@ -3,11 +3,13 @@
 @interface OptionsView : NSView
 @property(nonatomic,weak) Waves *source;    // for the background and the visualizer to update
 @property(nonatomic,copy) NSString *device; // current output
+@property(nonatomic,readonly) NSButton *english; // the same setting as in the player, its owner sets the action
 @end
 @implementation OptionsView{
     NSArray<NSButton*> *tiles;
     NSSegmentedControl *every,*effect,*longs;
-    NSButton *output;
+    NSPopUpButton *type;
+    NSButton *output,*beat;
 }
 static const double holds[]={15,30,45,120};
 // A small drawing of a layout, on a panel like the ones in the player.
@@ -33,7 +35,7 @@ static NSImage *tile(int i,bool on){
         return YES;
     }];
 }
-constexpr double optionsW=380,optionsH=404,edge=28;
+constexpr double optionsW=380,optionsH=506,edge=28;
 -(BOOL)isFlipped{return YES;}
 -(instancetype)initWithFrame:(NSRect)frame{
     if((self=[super initWithFrame:frame])){
@@ -60,9 +62,24 @@ constexpr double optionsW=380,optionsH=404,edge=28;
         every=segments(@[@"15 s",@"30 s",@"45 s",@"2 min"],207,@"Switch every");
         effect=segments(@[@"Random",@"Symbols",@"Outline"],245,@"Text effect");
         longs=segments(@[@"Scroll",@"Two lines"],283,@"Long titles");
-        output=[NSButton checkboxWithTitle:@"Show output device" target:self action:@selector(change:)];
-        output.font=face(14);output.frame=NSMakeRect(edge,340,150,26);
-        [self addSubview:output];
+        type=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(130,321,optionsW-edge-130,28) pullsDown:NO];
+        type.font=face(14);type.target=self;type.action=@selector(change:);
+        for(int i=0;i<fontCount;i++){
+            [type addItemWithTitle:@(fonts[i].label)];
+            type.lastItem.attributedTitle=[[NSAttributedString alloc] initWithString:@(fonts[i].label) attributes:@{NSFontAttributeName:typeface(i,15)}];
+        }
+        [type setAccessibilityLabel:@"Font"];
+        [self addSubview:type];
+        auto check=[&](NSString *name,double y,SEL action){
+            NSButton *b=[NSButton checkboxWithTitle:name target:self action:action];
+            b.font=face(14);b.frame=NSMakeRect(edge,y,ceil(b.fittingSize.width),26);
+            [self addSubview:b];
+            return b;
+        };
+        beat=check(@"Pulse with the beat",378,@selector(change:));
+        beat.toolTip=@"The song title grows slightly and glows on each kick. Off while Reduce Motion is on.";
+        _english=check(@"English titles",410,nil);
+        output=check(@"Show output device",442,@selector(change:));
         [self refresh];
     }
     return self;
@@ -72,7 +89,8 @@ constexpr double optionsW=380,optionsH=404,edge=28;
     for(int i=0;i<4;i++)if(holds[i]==style.hold)every.selectedSegment=i;
     effect.selectedSegment=style.effect+1;
     longs.selectedSegment=style.scroll?0:1;
-    output.state=style.device;
+    output.state=style.device;beat.state=style.beat;
+    [type selectItemAtIndex:style.font];
 }
 -(void)change:(id)sender{
     Choices old=style;
@@ -84,8 +102,10 @@ constexpr double optionsW=380,optionsH=404,edge=28;
     style.effect=(int)effect.selectedSegment-1;
     style.scroll=longs.selectedSegment==0;
     style.device=output.state==NSControlStateValueOn;
+    style.beat=beat.state==NSControlStateValueOn;
+    style.font=(int)std::max<NSInteger>(0,type.indexOfSelectedItem);
     if(!demo)style.save();
-    if(style.effect!=old.effect || style.scroll!=old.scroll)[self.source.stage restyle];
+    if(style.effect!=old.effect || style.scroll!=old.scroll || style.font!=old.font || style.beat!=old.beat)[self.source.stage restyle];
     [self refresh];
     self.needsDisplay=YES;
 }
@@ -98,8 +118,9 @@ constexpr double optionsW=380,optionsH=404,edge=28;
     text(@"Switch every",edge,226,14,ink(1));
     text(@"Text effect",edge,264,14,ink(1));
     text(@"Long titles",edge,302,14,ink(1));
-    line(edge,326,optionsW-edge,326,ink(.18));
-    text(self.device.length?self.device:@"No output",optionsW-edge,358,13,ink(.8),2,150);
+    text(@"Font",edge,340,14,ink(1));
+    line(edge,364,optionsW-edge,364,ink(.18));
+    text(self.device.length?self.device:@"No output",optionsW-edge,460,13,ink(.8),2,150);
 }
 @end
 @interface OptionsPanel : NSPanel

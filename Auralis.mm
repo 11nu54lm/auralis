@@ -334,10 +334,13 @@ static void preview(int argc,char **argv){
     }
     bool panelShot=k<argc && !strcmp(argv[k],"--settings"); // the visualizer's settings panel
     if(panelShot)++k;
-    // --style layouts seconds effect scroll device: settings of the visualizer, as in struct Choices.
-    if(k+5<argc && !strcmp(argv[k],"--style")){
+    // --style layouts seconds effect scroll device font beat: settings of the visualizer, as in struct Choices.
+    // beat 2 draws --stage at the height of a kick.
+    int beat=0;
+    if(k+7<argc && !strcmp(argv[k],"--style")){
         style.layouts=std::clamp(atoi(argv[k+1]),1,7);style.hold=atof(argv[k+2]);style.effect=std::clamp(atoi(argv[k+3]),-1,1);
-        style.scroll=atoi(argv[k+4]);style.device=atoi(argv[k+5]);k+=6;
+        style.scroll=atoi(argv[k+4]);style.device=atoi(argv[k+5]);
+        style.font=std::clamp(atoi(argv[k+6]),0,fontCount-1);beat=atoi(argv[k+7]);style.beat=beat;k+=8;
     }
     // --stage WxH@scale from to effect seconds: one moment of the full screen view, layouts 0-2,
     // effect 0 symbols, 1 outline, 2 Reduce Motion. --stage live N seconds: the real thing on screen N, with timings.
@@ -423,7 +426,7 @@ static void preview(int argc,char **argv){
         Stage *stage=[[Stage alloc] initWithFrame:NSMakeRect(0,0,width/scale,height/scale)];
         style.effect=std::min(moment[2],1);
         Feed f=[v feed:NSProcessInfo.processInfo.systemUptime];
-        f.reduced=moment[2]==2;
+        f.reduced=moment[2]==2;if(beat==2)f.kick=1;
         [stage test:f from:moment[0] to:moment[1] at:seconds];
         [[[stage picture:f scale:scale] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(argv[2]) atomically:YES];
         return;

@@ -9,12 +9,41 @@
 constexpr double moveTime=1.7,goneTime=.75;
 constexpr double textOrder[4]={0,.45,.7,.9}; // title, artist, album, output device
 enum Effect {scrambled,traced,effects};
+// Typefaces for the visualizer, all part of macOS. The order is stored in the preferences: add new ones at the end.
+struct Type {
+    const char *label,*name; // no name: the system font
+    double weight,width;     // of the system font
+    bool round;
+    const char *japanese;    // of a matching weight, null for the one macOS picks
+};
+static const Type fonts[]={
+    {"Futura Condensed",nullptr,0,0,false,nullptr}, // the player's own, face()
+    {"DIN Condensed","DINCondensed-Bold",0,0,false,"HiraginoSans-W7"},
+    {"Avenir Next Condensed","AvenirNextCondensed-DemiBold",0,0,false,"HiraginoSans-W6"},
+    {"SF Compressed",nullptr,.4,-.4,false,"HiraginoSans-W7"},
+    {"SF Expanded",nullptr,.4,.2,false,"HiraginoSans-W7"},
+    {"SF Rounded",nullptr,.3,0,true,"HiraMaruProN-W4"},
+    {"Didot","Didot",0,0,false,"HiraMinProN-W6"},
+    {"Bodoni 72","BodoniSvtyTwoITCTT-Bold",0,0,false,"HiraMinProN-W6"},
+};
+constexpr int fontCount=sizeof(fonts)/sizeof(Type);
+static NSFont *typeface(int i,double size){
+    if(i<=0 || i>=fontCount)return face(size);
+    auto &t=fonts[i];
+    NSFont *f=t.name?[NSFont fontWithName:@(t.name) size:size]:[NSFont systemFontOfSize:size weight:t.weight width:t.width];
+    if(t.round)f=[NSFont fontWithDescriptor:[f.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded]?:f.fontDescriptor size:size];
+    if(!f)return face(size);
+    NSFontDescriptor *kanji=[NSFontDescriptor fontDescriptorWithName:@(t.japanese) size:size];
+    return [NSFont fontWithDescriptor:[f.fontDescriptor fontDescriptorByAddingAttributes:@{NSFontCascadeListAttribute:@[kanji]}] size:size]?:f;
+}
 struct Choices { // chosen in the settings panel
     int layouts=7;       // one bit each
     double hold=45;      // seconds per layout
     int effect=-1;       // -1 for a random one
     bool scroll=true;    // long titles move, else they wrap
     bool device=false;   // name of the output device
+    int font=0;          // index into fonts
+    bool beat=false;     // the title grows and glows with the kick
     void load(){
         NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"visualizer"];
         if(!d)return;
@@ -22,13 +51,16 @@ struct Choices { // chosen in the settings panel
         hold=std::clamp([d[@"hold"] doubleValue],15.,120.);
         effect=std::clamp([d[@"effect"] intValue],-1,effects-1);
         scroll=[d[@"scroll"] boolValue];device=[d[@"device"] boolValue];
+        font=std::clamp([d[@"font"] intValue],0,fontCount-1);beat=[d[@"beat"] boolValue];
     }
     void save(){
         [NSUserDefaults.standardUserDefaults setObject:@{@"layouts":@(layouts),@"hold":@(hold),@"effect":@(effect),
-            @"scroll":@(scroll),@"device":@(device)} forKey:@"visualizer"];
+            @"scroll":@(scroll),@"device":@(device),@"font":@(font),@"beat":@(beat)} forKey:@"visualizer"];
     }
 };
 static Choices style;
+static NSFont *lettering(double size){return typeface(style.font,size);}
+static double span(NSString *str,double size){return widthOf(str,size,lettering);}
 // How far a long line has moved after t seconds: rest at the start, one round, rest again.
 static double slide(double t,double round,double speed){
     constexpr double rest=2;
@@ -128,9 +160,14 @@ struct Strip { // a line longer than its place, there twice so that it can go ro
     CALayer *__strong band=nil;
     CAGradientLayer *__strong fade=nil;
     double round=0,speed=0,edge=0,offset=0; // page units
+    int row=0;
 };
 struct Words {
-    CALayer *__strong root=nil,*__strong title=nil;
+    CALayer *__strong root=nil;                       // holds the next two
+    CALayer *__strong pulse=nil,*__strong rest=nil;   // the title, which can grow with the beat, and the other lines
+    CALayer *__strong title=nil;                      // letters of the title, on pulse
+    std::vector<CALayer*> glow;                       // behind them, only its opacity changes
+    CGPoint pivot={};                                 // start of the title, stays in place as it grows
     std::vector<Letter> letters;
     std::vector<Strip> strips;
     int effect=scrambled;
@@ -334,17 +371,17 @@ struct Sign {id __strong path;double advance;};
     return found;
 }
 static NSString *trimmed(NSString *str,double size,double limit){
-    if(widthOf(str,size)<=limit)return str;
+    if(span(str,size)<=limit)return str;
     for(NSUInteger n=str.length;n>0;){
         n=[str rangeOfComposedCharacterSequenceAtIndex:n-1].location;
         NSString *cut=[[[str substringToIndex:n] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] stringByAppendingString:@"…"];
-        if(widthOf(cut,size)<=limit)return cut;
+        if(span(cut,size)<=limit)return cut;
     }
     return @"…";
 }
 // One line if it can stay at half the full size, else two.
 -(NSArray<NSString*>*)fit:(NSString*)str slot:(Slot)s size:(double*)size{
-    double one=widthOf(str,100)/100;
+    double one=span(str,100)/100;
     *size=std::min(s.size,s.limit/std::max(.01,one));
     if(*size>=s.size*.51)return @[str];
     if(style.scroll && !quiet){*size=std::min(s.size,s.limit/5.5);return @[str];} // a few letters always fit
@@ -352,7 +389,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
     for(NSNumber *cut in [self breaks:str]){
         auto space=NSCharacterSet.whitespaceCharacterSet;
         NSString *a=[[str substringToIndex:cut.intValue] stringByTrimmingCharactersInSet:space],*b=[[str substringFromIndex:cut.intValue] stringByTrimmingCharactersInSet:space];
-        double w=std::max(widthOf(a,100),widthOf(b,100))/100;
+        double w=std::max(span(a,100),span(b,100))/100;
         if(w<least){least=w;best=@[a,b];}
     }
     if(!best){*size=std::max(36.,*size);return @[trimmed(str,*size,s.limit)];}
@@ -363,8 +400,9 @@ static NSString *trimmed(NSString *str,double size,double limit){
 -(void)line:(NSString*)str x:(double)x base:(double)base size:(double)size row:(int)row first:(int)first all:(int)all color:(const Palette&)p on:(CALayer*)parent into:(Words&)w{
     Tint cool=pale(p[1],.6),warm=pale(p[0],.84);
     double scale=self.window?self.window.backingScaleFactor:2;
-    NSFont *font=face(size*U);
+    NSFont *font=lettering(size*U);
     CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:str attributes:@{NSFontAttributeName:font}]);
+    CGMutablePathRef halo=style.beat && !quiet && !row?CGPathCreateMutable():nullptr;
     int n=first;
     for(id item in (__bridge NSArray*)CTLineGetGlyphRuns(line)){
         CTRunRef run=(__bridge CTRunRef)item;
@@ -379,6 +417,11 @@ static NSString *trimmed(NSString *str,double size,double limit){
             g.row=row;g.n=n;g.all=all;g.size=size*U;g.advance=advance[i].width;g.wide=advance[i].width>size*U*.9;
             CGPoint point=CGPointMake(x*U+spot[i].x,(pageH-base)*U+spot[i].y);
             CGPathRef path=CTFontCreatePathForGlyph(used,glyph[i],nullptr);
+            if(path && style.font){ // variable fonts have overlapping parts, which the outline would show
+                CGPathRef clean=CGPathCreateCopyByNormalizing(path,false);
+                if(clean){CGPathRelease(path);path=clean;}
+            }
+            if(path && halo){auto move=CGAffineTransformMakeTranslation(point.x,point.y);CGPathAddPath(halo,&move,path);}
             CGColorRef color=(row==0?NSColor.whiteColor:tinted(row==3?pale(p[1],.82):row==2?cool:cool*(1-double(n)/all)+warm*(double(n)/all))).CGColor;
             auto shape=[&]{
                 CAShapeLayer *l=[CAShapeLayer layer];
@@ -409,6 +452,26 @@ static NSString *trimmed(NSString *str,double size,double limit){
         }
     }
     CFRelease(line);
+    if(!halo)return;
+    // Blurred once and kept as an image. The layer around it carries the opacity.
+    CALayer *glow=[CALayer layer];
+    glow.frame=glow.bounds=parent.bounds;glow.opacity=0;
+    CAShapeLayer *l=[CAShapeLayer layer];
+    l.contentsScale=scale;l.path=halo;CGPathRelease(halo);
+    CGColorRef light=tinted(pale(p[0],.7)).CGColor;
+    l.fillColor=l.shadowColor=light;
+    l.shadowOpacity=1;l.shadowOffset=CGSizeZero;l.shadowRadius=size*.075*U;
+    l.shouldRasterize=YES;l.rasterizationScale=scale/2; // soft anyway
+    [glow addSublayer:l];
+    [parent==w.title?w.pulse:parent insertSublayer:glow atIndex:0];
+    w.glow.push_back(glow);
+}
+// 0 at rest, 1 on a full kick.
+-(void)beat:(Words&)w by:(double)k{
+    if(w.glow.empty())return;
+    for(CALayer *l:w.glow)l.opacity=.9*k;
+    double s=1+.018*k,x=w.pivot.x-CGRectGetMidX(w.pulse.bounds),y=w.pivot.y-CGRectGetMidY(w.pulse.bounds);
+    w.pulse.transform=CATransform3DConcat(CATransform3DMakeScale(s,s,1),CATransform3DMakeTranslation(x*(1-s),y*(1-s),0));
 }
 -(void)move:(Strip&)s to:(double)offset{
     s.offset=offset;
@@ -420,13 +483,13 @@ static NSString *trimmed(NSString *str,double size,double limit){
 }
 // Like line:, but a text wider than its place goes on a strip that can move.
 -(void)place:(NSString*)str x:(double)x base:(double)base size:(double)size limit:(double)limit row:(int)row first:(int)first all:(int)all color:(const Palette&)p into:(Words&)w{
-    CALayer *parent=row?w.root:w.title;
-    double wide=widthOf(str,size*U)/U;
+    CALayer *parent=row?w.rest:w.title;
+    double wide=span(str,size*U)/U;
     if(wide<=limit*1.01 || !style.scroll || quiet){
         [self line:trimmed(str,size,limit*1.01) x:x base:base size:size row:row first:first all:all color:p on:parent into:w];
         return;
     }
-    Strip s;
+    Strip s;s.row=row;
     double lead=size*.05;
     s.round=wide+size*.9;s.speed=size*(row?1.5:1.1);s.edge=size*.4;
     CGRect box=CGRectMake((x-lead)*U,(pageH-base-size*.5)*U,(limit+lead)*U,size*1.9*U);
@@ -446,18 +509,20 @@ static NSString *trimmed(NSString *str,double size,double limit){
 -(Words)compose:(NSArray<NSString*>*)str layout:(int)i effect:(int)effect color:(const Palette&)p{
     Words w;
     w.effect=effect;w.root=[CALayer layer];w.title=[CALayer layer];
-    w.root.frame=w.title.frame=self.bounds;
+    w.pulse=[CALayer layer];w.rest=[CALayer layer];
+    w.root.frame=w.title.frame=w.pulse.frame=w.rest.frame=self.bounds;
     w.title.shadowRadius=9*U;w.title.shadowOffset=CGSizeZero;w.title.shadowOpacity=0;
-    [w.root addSublayer:w.title];
+    [w.pulse addSublayer:w.title];[w.root addSublayer:w.pulse];[w.root addSublayer:w.rest];
     double scale=self.window?self.window.backingScaleFactor:2;
-    w.root.rasterizationScale=scale;
+    w.title.rasterizationScale=w.rest.rasterizationScale=scale;
     Slot s=slotAt(i,0,W);
     double size;
     NSArray<NSString*> *rows=[self fit:str[0] slot:s size:&size];
     double base=(i==2?880-.24*size:s.base)-(rows.count-1)*size*1.02;
+    w.pivot=CGPointMake(s.x*U,(pageH-base)*U);
     int n=0,all=(int)MAX(1,[rows componentsJoinedByString:@""].length);
     for(NSString *row in rows){
-        [self place:row x:s.x-bearing(row,size) base:base size:size limit:s.limit row:0 first:n all:all color:p into:w];
+        [self place:row x:s.x-bearing(row,size,lettering) base:base size:size limit:s.limit row:0 first:n all:all color:p into:w];
         n+=row.length;base+=size*1.02;
     }
     NSString *artist=str[1],*album=str[2];
@@ -469,7 +534,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
         NSString *t=row==1?artist:row==2?album:str[3];
         s=slotAt(i,row,W);
         if(!t.length)continue;
-        if(s.right)s.x-=std::min(s.limit,widthOf(t,s.size*U)/U);
+        if(s.right)s.x-=std::min(s.limit,span(t,s.size*U)/U);
         [self place:t x:s.x base:s.base size:s.size limit:s.limit row:row first:0 all:(int)t.length color:p into:w];
     }
     return w;
@@ -481,7 +546,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
     NSString *all=wide?@"＃＄％＆＊＋／＝＠■□◆◇△▽○◎※":@"/\\|<>[]{}()+=*#%&$?!:;~^_-@§¥0123456789";
     for(NSUInteger i=0;i<all.length;i++){
         CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc]
-            initWithString:[all substringWithRange:NSMakeRange(i,1)] attributes:@{NSFontAttributeName:face(size)}]);
+            initWithString:[all substringWithRange:NSMakeRange(i,1)] attributes:@{NSFontAttributeName:lettering(size)}]);
         CFArrayRef runs=CTLineGetGlyphRuns(line);
         if(CFArrayGetCount(runs)){
             CTRunRef run=(CTRunRef)CFArrayGetValueAtIndex(runs,0);
@@ -519,7 +584,7 @@ static NSString *trimmed(NSString *str,double size,double limit){
 -(bool)play:(Words&)w at:(double)t leaving:(bool)leaving{
     double last=0;
     if(w.settled && !leaving)return true;
-    if(w.settled){w.settled=false;w.root.shouldRasterize=NO;for(auto &g:w.letters)g.fill.mask=g.gate;}
+    if(w.settled){w.settled=false;w.title.shouldRasterize=w.rest.shouldRasterize=NO;for(auto &g:w.letters)g.fill.mask=g.gate;}
     for(auto &g:w.letters){
         if(w.effect==scrambled){
             constexpr double brief=.28;
@@ -556,19 +621,20 @@ static NSString *trimmed(NSString *str,double size,double limit){
     [self settle:w];
     return true;
 }
-// The finished text is one flat image until it leaves.
+// The finished title and the other lines are two flat images until they leave.
 -(void)settle:(Words&)w{
     for(auto &g:w.letters){
         g.shown=1;g.pen.hidden=YES;g.fill.mask=nil;g.fill.hidden=NO;g.picture.hidden=NO;g.picture.opacity=1;
         g.fill.path=(__bridge CGPathRef)g.path;
     }
     w.title.shadowOpacity=.35;
-    w.root.shouldRasterize=w.strips.empty();
+    w.title.shouldRasterize=w.rest.shouldRasterize=YES;
+    for(auto &s:w.strips)(s.row?w.rest:w.title).shouldRasterize=NO;
     w.settled=true;
 }
 
 // ---- Turns
--(void)restyle{began=-1;}
+-(void)restyle{signs.clear();began=-1;}
 -(void)layout{
     [super layout];
     double height=self.bounds.size.height/pageH;
@@ -659,6 +725,8 @@ static NSString *trimmed(NSString *str,double size,double limit){
         else{[old.root removeFromSuperlayer];old.root.hidden=YES;}
         if([self play:now at:e-begin leaving:false] && e>start+moveTime){finish=e;old=Words();}
     }
+    [self beat:old by:f.kick*(1-unit(e/.2))];
+    [self beat:now by:finish>0 && !quiet?f.kick*unit((e-finish)/.4):0];
     if(finish>0 && !quiet)for(auto &s:now.strips)[self move:s to:slide(e-finish,s.round,s.speed)];
     Shot s=blend(shotAt(from,W),shotAt(at,W),moving?glide((e-start)/moveTime):1);
     CGRect box=CGRectMake(s.x*U,(pageH-s.y-s.side)*U,s.side*U,s.side*U);

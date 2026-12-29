@@ -41,7 +41,7 @@ Three layouts take turns every 45 seconds. The text appears either as symbols th
 
 Press **⌃⌘F**, click the arrows next to the connect button, or choose *Full Screen Visualizer* in the menu bar. **Esc** closes it.
 
-Move the pointer and click the gear, or press **⌘,**, to choose the layouts, the interval, the text effect and how long titles are shown. You can also show the name of the output device.
+Move the pointer and click the gear, or press **⌘,**, to choose the layouts, the interval, the text effect, how long titles are shown and one of eight fonts. You can also make the title pulse with the beat, turn English titles on or off, and show the name of the output device.
 
 ## Requirements
 
