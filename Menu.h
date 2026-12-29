@@ -1,3 +1,4 @@
+#include <array>
 #include "Music.h"
 #include "EffectiveIR.hpp"
 #include "Artwork.h"
@@ -122,6 +123,7 @@ static NSString *levelText(double v){return v>1e-6?[NSString stringWithFormat:@"
 #include "Space.h"
 
 constexpr int pulses=32; // beat history, 20 ms per slot
+constexpr int statusBars=5; // menu bar glyph
 constexpr double L=37,R=393,inset=65; // page margins, row indent
 @interface Waves : NSView {
     std::vector<Extrema> live,curves[4];
@@ -136,7 +138,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     MusicBridge *bridge;
     QualityReader *quality;
     NameFinder *finder;
-    Song *song;
+    Song *song,*heard; // on screen; latest, also while the window is hidden
     NSImage *cover;
     NSBitmapImageRep *card;
     NSButton *buttons[3],*edit,*back;
@@ -155,6 +157,8 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 -(void)page:(id)sender;
 -(void)layoutPage;
 -(void)sample:(Song*)value;
+-(NSArray<NSString*>*)playing;
+-(std::array<int,statusBars>)bars;
 @end
 @interface Waves ()
 -(void)drawLoad;
@@ -277,9 +281,46 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     [self layoutPage];
     [self rebuild];
 }
+// Runs while the window is hidden too, for the title in the menu bar.
+-(void)listen:(double)now visible:(BOOL)visible{
+    if(!demo && (visible || connected) && now-lastPoll>(visible?.8:2)){[bridge request:0 position:0];lastPoll=now;}
+    heard=bridge.snapshot;
+    if(!demo)[finder follow:heard.title artist:heard.artist album:heard.album length:heard.length];
+}
+// @[title, artist] as shown in the window, nil unless a song is playing through Auralis.
+-(NSArray<NSString*>*)playing{
+    if((!connected && !demo) || !heard.playing || !heard.title.length)return nil;
+    NSArray<NSString*> *names=finder.names;
+    return names?@[names[0],names[1]]:@[heard.title,heard.artist?:@""];
+}
+// Bar heights in half points. The middle bar is the newest 90 ms of both channels. Older
+// slices move outward, the left channel to the left and the right channel to the right.
+-(std::array<int,statusBars>)bars{
+    constexpr int middle=statusBars/2,slice=72;
+    if((!connected && !demo) || reduced)return {10,18,28,18,10}; // resting shape, like the app icon
+    std::array<int,statusBars> h;h.fill(4);
+    if(NSProcessInfo.processInfo.systemUptime-lastSignal>.25)return h;
+    auto mean=[&](int c,size_t from,size_t to){
+        double sum=0;
+        for(size_t j=from;j<to;j++)sum+=std::max(fabsf(live[j].hi[c]),fabsf(live[j].lo[c]));
+        return sum/(to-from);
+    };
+    double top=0,floor_=1e9;
+    for(size_t j=0;j+slice<=live.size();j+=slice)for(int c=0;c<2;c++){
+        double v=mean(c,j,j+slice);
+        top=std::max(top,v);floor_=std::min(floor_,v);
+    }
+    if(top<1e-4)return h;
+    // Stretch the contrast, since mastered music has a nearly flat envelope.
+    for(int k=0;k<statusBars;k++){
+        size_t to=live.size()-abs(k-middle)*slice;
+        double v=k<middle?mean(0,to-slice,to):k>middle?mean(1,to-slice,to):std::max(mean(0,to-slice,to),mean(1,to-slice,to));
+        h[k]=4+(int)lround(24*std::clamp((v-floor_*.85)/(top-floor_*.85),0.,1.));
+    }
+    return h;
+}
 -(void)updateSong:(double)now{
-    if(!demo && now-lastPoll>.8){[bridge request:0 position:0];lastPoll=now;}
-    Song *s=bridge.snapshot;
+    Song *s=heard;
     if(s!=song){
         if(s.art!=song.art){
             cover=s.art?[[NSImage alloc] initWithData:s.art]:nil;
@@ -295,7 +336,6 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         slider.maxValue=std::max(1.,s.length);
         song=s; self.needsDisplay=YES;
     }
-    if(!demo)[finder follow:song.title artist:song.artist album:song.album length:song.length];
     if(!demo && [quality follow:song.title.length?@[song.title,song.artist,song.album,@(song.length)]:nil kind:song.kind
                  rate:song.rate bitrate:song.bitrate playing:song.playing])self.needsDisplay=YES;
     current=std::clamp(song.seconds+(song.playing?now-song.when:0.),0.,std::max(0.,song.length));
@@ -363,13 +403,15 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         std::rotate(live.begin(),live.begin()+count%live.size(),live.end());
         lastSignal=now;
     }
-    if(!demo && !(self.window.occlusionState&NSWindowOcclusionStateVisible))return;
+    BOOL visible=demo || (self.window.occlusionState&NSWindowOcclusionStateVisible);
+    BOOL reduce=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if(reduce!=reduced){reduced=reduce;ambience.last=-5;}
+    [self listen:now visible:visible];
+    if(!visible)return;
     [self updateSong:now];
     BOOL idle=!detail || !tracker.running;
     if(recenter.hidden!=idle)recenter.hidden=idle;
     [self refreshIR];
-    BOOL reduce=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    if(reduce!=reduced){reduced=reduce;ambience.last=-5;}
     if(ambience.update(now,reduce))self.needsDisplay=YES;
     [self weave:now fresh:count];
     if((!connected && !demo) || now-lastSignal>.25){
@@ -600,7 +642,35 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     if(detail)[self drawLoad];
 }
 @end
-@interface Monitor : NSObject <NSApplicationDelegate>
+// Menu bar glyph, heights in half points. A template image, so macOS picks the color.
+static NSImage *statusGlyph(std::array<int,statusBars> h){
+    NSImage *im=[NSImage imageWithSize:NSMakeSize(statusBars*3.5-1.5,16) flipped:NO drawingHandler:^BOOL(NSRect box){
+        [NSColor.blackColor setFill];
+        for(int k=0;k<statusBars;k++)
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(k*3.5,NSMidY(box)-h[k]/4.,2,h[k]/2.) xRadius:1 yRadius:1] fill];
+        return YES;
+    }];
+    [im setTemplate:YES];
+    return im;
+}
+// Cut to a width, so a long title does not push other menu bar items away.
+static NSString *fitted(NSString *str,NSFont *font,double limit){
+    auto wide=[&](NSString *t){return [t sizeWithAttributes:@{NSFontAttributeName:font}].width>limit;};
+    if(!wide(str))return str;
+    NSUInteger n=str.length;
+    NSString *cut=@"…";
+    while(n>0){
+        n=[str rangeOfComposedCharacterSequenceAtIndex:n-1].location;
+        cut=[[[str substringToIndex:n] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] stringByAppendingString:@"…"];
+        if(!wide(cut))break;
+    }
+    return cut;
+}
+@interface Monitor : NSObject <NSApplicationDelegate> {
+    std::array<int,statusBars> drawn;
+    double refreshed;
+    NSString *shownTip;
+}
 @property(nonatomic,strong) NSStatusItem *item;
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) Waves *view;
@@ -705,7 +775,8 @@ static Monitor *controls;
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp finishLaunching];
     self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    self.item.button.title=@"Auralis";
+    self.item.button.font=[NSFont menuBarFontOfSize:0];
+    self.item.button.accessibilityLabel=@"Auralis";
     NSMenu *menu=[NSMenu new];
     [menu addItemWithTitle:@"Show Window" action:@selector(show:) keyEquivalent:@""].target=self;
     [menu addItem:NSMenuItem.separatorItem];
@@ -811,6 +882,25 @@ static Monitor *controls;
     if(!demo)[self show:nil]; // previews stay off screen and never take the keyboard
 
 }
+-(void)updateStatus{ // 10 times a second, touching the menu bar only on a change
+    double now=NSProcessInfo.processInfo.systemUptime;
+    if(now-refreshed<.1)return;
+    refreshed=now;
+    NSStatusBarButton *b=self.item.button;
+    auto h=[self.view bars];
+    if(!b.image || h!=drawn){drawn=h;b.image=statusGlyph(h);}
+    BOOL off=!connected && !demo;
+    if(b.appearsDisabled!=off)b.appearsDisabled=off;
+    NSArray<NSString*> *song=[self.view playing];
+    NSString *tip=song?(song[1].length?[NSString stringWithFormat:@"%@ - %@",song[0],song[1]]:song[0]):
+                  off?@"Auralis: not connected":@"Auralis";
+    if([tip isEqual:shownTip])return;
+    shownTip=tip;
+    b.toolTip=tip;
+    b.accessibilityLabel=song?[@"Auralis, " stringByAppendingString:tip]:tip;
+    b.title=song?[@" " stringByAppendingString:fitted(song[0],b.font,150)]:@"";
+    b.imagePosition=song?NSImageLeading:NSImageOnly;
+}
 -(void)pump{
     NSDate *until=[NSDate dateWithTimeIntervalSinceNow:1./30];
     while(!done && until.timeIntervalSinceNow>0){
@@ -821,6 +911,6 @@ static Monitor *controls;
             [NSApp sendEvent:event];
         }
     }
-    [self.view tick];[NSApp updateWindows];
+    [self.view tick];[self updateStatus];[NSApp updateWindows];
 }
 @end

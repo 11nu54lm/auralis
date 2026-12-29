@@ -25,6 +25,7 @@
 | **Ear fit, Front cue, Head size** | Adjust the cues that place sound in front of you |
 | **Live 3D view** | Shows the room, speakers and head, and follows every setting |
 | **Source and output** | Shows the stream's format (Hi-Res Lossless, AAC, …) and how your headphones are connected |
+| **Menu bar** | Moves with the left and right channels and shows the title of the current song |
 | **Artwork colors** | The background is drawn from the current album cover |
 
 There is also a one-page [feature overview](intro/auralis-intro.png).
