@@ -9,12 +9,14 @@ cxx=clang++ -std=c++17 -Wall -O3 -framework Accelerate
 py=build/env/bin/python
 all: $(app)/Contents/MacOS/Auralis
 
-$(app)/Contents/MacOS/Auralis: Auralis.mm Info.plist Music.h Quality.h Names.h Wordmark.h Artwork.h Head.h EffectiveIR.hpp Menu.h Scope.hpp Space.h Stage.h Options.h build/Auralis.icns $(engine) ATTRIBUTION.md $(banks) Makefile
+$(app)/Contents/MacOS/Auralis: Auralis.mm Info.plist Music.h Quality.h Names.h Wordmark.h Artwork.h Head.h EffectiveIR.hpp Menu.h Scope.hpp Space.h Stage.h Options.h build/Auralis.icns $(engine) ATTRIBUTION.md $(banks) $(wildcard fonts/*) Makefile
 	mkdir -p $(@D) $(resources)
 	clang++ -std=c++17 -O3 -Wall -fobjc-arc -mmacosx-version-min=14.2 -framework AppKit -framework CoreText -framework Metal -framework QuartzCore -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Vision -framework OSLog -framework CoreAudio -framework Accelerate Auralis.mm -o $@
 	cp Info.plist $(app)/Contents/
 	rm -f $(resources)/*.fir
 	cp build/Auralis.icns $(banks) ATTRIBUTION.md $(resources)/
+	rm -rf $(resources)/Fonts
+	cp -R fonts $(resources)/Fonts
 	codesign -fs - $(app)
 	codesign --verify --strict $(app)
 

@@ -9,3 +9,9 @@ Derived filters select the central position, forward-facing KEMAR and front L/R 
 ## WH-1000XM6
 
 [Kuulokenurkka review and measurement method](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/), [ANC ON L/R measurements](https://kuulokenurkka.squig.link/), IEC 711 + KB501X. Cross-checked against [AutoEq raw data](https://github.com/jaakkopasanen/AutoEq/blob/master/measurements/Kuulokenurkka/data/over-ear/Sony%20WH-1000XM6.csv) and [condition index](https://github.com/jaakkopasanen/AutoEq/blob/master/measurements/Kuulokenurkka/name_index.tsv). Local evaluation only. Derived filters are regularized minimum-phase inverses of smoothed L/R mean magnitude, not AutoEq presets.
+
+## Fonts
+
+From [Google Fonts](https://github.com/google/fonts), unmodified, under the [SIL Open Font License 1.1](https://openfontlicense.org). The copyright notice and license of each family are in `fonts/*-OFL.txt`, and in `Fonts` inside the app.
+
+Cormorant Garamond, Instrument Serif, DM Serif Display, Italiana, Great Vibes, Caveat, Shippori Mincho, Kaisei Decol, Yuji Syuku, Klee One.

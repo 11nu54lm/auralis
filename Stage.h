@@ -9,7 +9,8 @@
 constexpr double moveTime=1.7,goneTime=.75;
 constexpr double textOrder[4]={0,.45,.7,.9}; // title, artist, album, output device
 enum Effect {scrambled,traced,effects};
-// Typefaces for the visualizer, all part of macOS. The order is stored in the preferences: add new ones at the end.
+// Typefaces for the visualizer: part of macOS, or in fonts/, which Info.plist makes available to the app.
+// The order is stored in the preferences: add new ones at the end.
 struct Type {
     const char *label,*name; // no name: the system font
     double weight,width;     // of the system font
@@ -25,6 +26,12 @@ static const Type fonts[]={
     {"SF Rounded",nullptr,.3,0,true,"HiraMaruProN-W4"},
     {"Didot","Didot",0,0,false,"HiraMinProN-W6"},
     {"Bodoni 72","BodoniSvtyTwoITCTT-Bold",0,0,false,"HiraMinProN-W6"},
+    {"Cormorant Garamond","CormorantGaramond-SemiBold",0,0,false,"ShipporiMincho-SemiBold"},
+    {"Instrument Serif Italic","InstrumentSerif-Italic",0,0,false,"ShipporiMincho-SemiBold"},
+    {"DM Serif Display","DMSerifDisplay-Regular",0,0,false,"KaiseiDecol-Bold"},
+    {"Italiana","Italiana-Regular",0,0,false,"ShipporiMincho-SemiBold"},
+    {"Great Vibes","GreatVibes-Regular",0,0,false,"YujiSyuku-Regular"},
+    {"Caveat","CaveatRoman-Bold",0,0,false,"KleeOne-SemiBold"},
 };
 constexpr int fontCount=sizeof(fonts)/sizeof(Type);
 static NSFont *typeface(int i,double size){

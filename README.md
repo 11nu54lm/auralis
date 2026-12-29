@@ -43,7 +43,7 @@ Three layouts take turns every 45 seconds. The text appears either as symbols th
 
 Press **⌃⌘F**, click the arrows next to the connect button, or choose *Full Screen Visualizer* in the menu bar. **Esc** closes it.
 
-Move the pointer and click the gear, or press **⌘,**, to choose the layouts, the interval, the text effect, how long titles are shown and one of eight fonts. You can also make the title pulse with the beat, turn English titles on or off, and show the name of the output device.
+Move the pointer and click the gear, or press **⌘,**, to choose the layouts, the interval, the text effect, how long titles are shown and one of 14 fonts. You can also make the title pulse with the beat, turn English titles on or off, and show the name of the output device.
 
 ## Requirements
 
@@ -123,7 +123,7 @@ The figures describe the filters, not the sound at your ears.
 
 ## Credits and license
 
-Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. Their license terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md).
+Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. Their license terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md). The fonts in [fonts](fonts) come from [Google Fonts](https://github.com/google/fonts) under the SIL Open Font License.
 
 No license has been chosen for the source code yet.
 
