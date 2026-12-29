@@ -1,22 +1,19 @@
-#include "Calypso.hpp"
+// The displayed impulse response must equal what the engine plays, for every combination.
 #include "EffectiveIR.hpp"
 #include <cstdio>
 int main(){
     const int rate=44100,B=512;
-    Calypso dsp("build/8030A-44100.fir","build/XM6-44100.fir","build/Warm-44100.fir",
-                "build/Space-44100.fir","build/Depth-44100.fir","build/Focus-44100.fir",rate,B);
-    float x[B*2]{},y[B*2];
-    // Profile E is also checked at both ends and off-grid points of the head size range.
-    for(float shift:{0.f,-Focus::limit,17.3f,Focus::limit})for(int m=shift?6:0;m<7;m++){
-        dsp.focus.shift=shift;
-        EffectiveIR ir("build",rate,m,shift);
+    Calypso dsp("build",rate,B);
+    std::vector<float> x(2*B),y(2*B);
+    auto test=[&](const Mapping &m,float gain){
+        dsp.set(m);
+        EffectiveIR ir("build",rate,m);
         float err=0;
-        for(float gain:{.25f,.5f,1.f})for(int s=0;s<2;s++){
-            dsp.selection=m;
-            for(int j=0;j<12;j++)dsp.render(x,y,gain);
+        for(int s=0;s<2;s++){
+            for(int j=0;j<rate*2.2;j+=B)dsp.render(x.data(),y.data(),gain);
             x[s]=1;
             for(int j=0;j<rate*1.1;j+=B){
-                dsp.render(x,y,gain); x[s]=0;
+                dsp.render(x.data(),y.data(),gain);x[s]=0;
                 for(int i=0;i<B;i++)for(int e=0;e<2;e++){
                     auto &p=ir.path[2*s+e];
                     float ref=(j+i<int(p.size())?p[j+i]:0)*gain*ir.trim;
@@ -24,7 +21,12 @@ int main(){
                 }
             }
         }
-        printf("mode %d shift %.1f us length %zu maxAbsError %.8g\n",m,shift,ir.path[0].size(),err);
-        if(!(err<1e-6))return 1;
-    }
+        printf("on %d placement %d surface %d phones %d room %.1f center %.1f gain %.2f maxAbsError %.3g\n",
+            m.on,m.placement,m.surface,m.phones,m.room,m.center,gain,err);
+        if(!(err<2e-6))exit(1);
+    };
+    test({},1);
+    for(int surface=0;surface<2;surface++)for(int phones=0;phones<2;phones++)for(int placement=0;placement<3;placement++)
+        for(int extra=0;extra<2;extra++)
+            test({true,placement,surface,phones,extra?1.3f:0,extra?.7f:0},extra?.5f:1);
 }

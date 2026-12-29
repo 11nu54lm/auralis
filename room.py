@@ -1,22 +1,23 @@
-"""Room: modeled reflections and reverberation, added to any profile.
+"""Room Reflections: modeled reflections and reverberation, added to the measured ones.
 
 The measured control room is very dry, which favors in-head localization. This
 bank places the wall reflections of a modeled living room, each rendered with the
 measured direct sound from its own direction, followed by a diffuse tail that
 differs between the ears. TurnRoom holds the reflections' change per head angle.
+Soft adds absorber panels to the four walls, with the levels of Hard.
 The bank's level is the 50 % setting. Nothing here is a measurement of a real room.
 """
 from functools import lru_cache
-import struct
 import h5py
 import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt, sosfiltfilt
-import focus
+import pair
 from extract import convert
-from focus import FS, VIEW
-from tune import balance, write
-from turns import TURN
-from xm6 import OUT, RATES, fir, smoothstep
+from pair import VIEW
+from placement import FS, read, write
+from surface import BOUNCE_MS, SURFACES, WALLS as SHARE, loss
+from turns import TURN, write_turns
+from xm6 import RATES, smoothstep
 
 C=343.
 WALLS=dict(x=(-2.35,2.85),y=(-2.5,2.75),z=(-1.2,1.3)) # listener at the origin, unequal sides
@@ -30,7 +31,7 @@ RATIO_DB=4.                                            # direct over room energy
 def directions():
     """[degree 0..359, positive left][ear][time] direct sound around the head."""
     azimuth={0:30,2:-30,3:110,4:-110}
-    with h5py.File(focus.source()) as f:
+    with h5py.File(pair.source()) as f:
         d=f['Data.IR'][:,:,:,:STOP].astype(float)
     t=np.arange(START,STOP)/FS*1000
     gate=smoothstep((t-4.6)/.8)*(1-smoothstep((t-7.4)/1.0))
@@ -45,7 +46,7 @@ def directions():
     return out
 
 def images(speaker):
-    """Delay, gain, azimuth and bounce count of each mirrored source, without the direct one."""
+    """Delay, gain, azimuth, bounce count and bounces off the four walls of each mirrored source, without the direct one."""
     result=[]
     span=range(-3,4)
     def mirrored(axis,k,n):
@@ -65,10 +66,10 @@ def images(speaker):
                 # Raised or lowered sources keep their interaural cone and front/back side.
                 side=np.degrees(np.arcsin(-p[0]/r))
                 azimuth=side if p[1]>=0 else 180-side
-                result.append((delay,gain,azimuth,order,np.sign(p[0])))
+                result.append((delay,gain,azimuth,order,np.sign(p[0]),abs(nx)+abs(ny)))
     return result
 
-def early(yaw,tilt=0.):
+def early(yaw,tilt=0.,soft=False):
     """[LL LR RL RR][time]. tilt in dB trades left-wall against right-wall reflections."""
     bank=directions()
     out=np.zeros((4,round(.06*FS)))
@@ -76,18 +77,19 @@ def early(yaw,tilt=0.):
     f=np.fft.rfftfreq(n,1/FS)
     spectra={}
     for s,speaker in enumerate(SPEAKERS):
-        for delay,gain,azimuth,order,side in images(speaker):
+        for delay,gain,azimuth,order,side,walls in images(speaker):
             wanted=(azimuth-yaw)%360
             a=int(np.floor(wanted)); w=wanted-a
             h=(1-w)*bank[a%360]+w*bank[(a+1)%360]
             at=START+delay*FS
             whole=int(at)
             spectrum=np.fft.rfft(h,n)*(1+(f/7000)**2)**(-.5*order)*np.exp(-2j*np.pi*f/FS*(at-whole))
+            if soft: spectrum=spectrum*10**(-loss(f,walls)/20)
             h=np.fft.irfft(spectrum,n)[:,:300]*gain*10**(-side*tilt/20)
             out[2*s:2*s+2,whole:whole+300]+=h[:,:out.shape[1]-whole]
     return out
 
-def late():
+def late(soft=False):
     """Four diffuse tails. Ears share only low frequencies, as in a real diffuse field."""
     rng=np.random.default_rng(20)
     t=np.arange(SIZE)/FS
@@ -105,7 +107,7 @@ def late():
             a,b=np.sqrt((1+share)/2),np.sqrt((1-share)/2)
             pair=np.stack([a*noise[0]+b*noise[1],a*noise[0]-b*noise[1]])
             band=sosfilt(butter(3,[lo,hi],'band',fs=FS,output='sos'),pair)
-            out[2*s:2*s+2]+=band*10**(-3*t/rt)
+            out[2*s:2*s+2]+=band*10**(-3*t/rt-(soft*loss(np.sqrt(lo*hi),1)/20*SHARE*1000/BOUNCE_MS)*t)
     out*=smoothstep((t-.016)/.022)
     return np.fft.irfft(np.fft.rfft(out,n)*diffuse,n)[:,:SIZE]
 
@@ -124,34 +126,30 @@ def design():
     front=early(0,tilt)
     tail=late()
     e=energy(tail)
-    tail*=np.sqrt(e.mean()/e)[:,None]
-    tail*=np.sqrt(.9*energy(front).sum()/energy(tail).sum())
-    whole=tail.copy(); whole[:,:front.shape[1]]+=front
-    raw=focus.measured()[:,:round(.0085*FS)]
+    even=np.sqrt(e.mean()/e)[:,None]
+    even=even*np.sqrt(.9*energy(front).sum()/energy(tail*even).sum())
+    whole=tail*even; whole[:,:front.shape[1]]+=front
+    raw=pair.measured()[:,:round(.0085*FS)]
     level=np.sqrt(energy(raw).sum()/energy(whole).sum()*10**(-RATIO_DB/10))
     cut=butter(2,130,'highpass',fs=FS,output='sos')
     finish=lambda h:sosfilt(cut,h*level)
     fade=1-smoothstep((np.arange(SIZE)/SIZE-.85)/.15)
-    turned=np.stack([finish(early(y,tilt)-front) for y in range(-TURN,TURN+1)])
     print(f'wall balance {tilt:.2f} dB')
-    return finish(whole)*fade,turned
+    for surface in SURFACES:
+        soft=surface=='Soft'
+        front=early(0,tilt,soft)
+        whole=late(soft)*even; whole[:,:front.shape[1]]+=front
+        turned=np.stack([finish(early(y,tilt,soft)-front) for y in range(-TURN,TURN+1)])
+        for rate in RATES:
+            write('Room'+surface,rate,convert(finish(whole)*fade,FS,rate))
+            write_turns('Room'+surface,turned,rate)
 
-def build(whole,turned,rate):
-    warm=fir(rate,*balance(.5))
-    write('Room',rate,fftconvolve(convert(whole,FS,rate),warm[None,:],axes=-1).astype('<f4'))
-    d=fftconvolve(convert(turned,FS,rate),warm[None,None,:],axes=-1)
-    taps=round(.06*rate)
-    d=d[:,:,:taps]*(1-smoothstep((np.arange(taps)/rate*1000-50)/10))
-    d[TURN]=0
-    with (OUT/f'TurnRoom-{rate}.fir').open('wb') as fp:
-        fp.write(struct.pack('<4sIIi',b'TRN2',rate,taps,TURN))
-        fp.write(d.astype('<f2').tobytes())
-
-def verify():
+def verify(surface):
     """Energy ratio, ear balance and similarity between the ears for a centered source."""
-    load=lambda name:np.fromfile(OUT/f'{name}-{FS}.fir','<f4',offset=16).reshape(4,-1).astype(float)
-    dry=np.pad(load('Focus'),((0,0),(focus.LEAD,0)))
-    room=np.pad(load('Room'),((0,0),(0,dry.shape[1])))[:,:dry.shape[1]]
+    # As heard with the default equalizer, Near Corner and WH-1000XM6.
+    tone=read('EQ5')[:1]
+    dry,room=[fftconvolve(read(n+surface),tone,axes=-1) for n in ('Pair','Room')]
+    room=np.pad(room,((0,0),(0,dry.shape[1])))[:,:dry.shape[1]]
     split=round(.0085*FS)
     for amount in (0,50,100):
         h=dry+room*amount/50
@@ -162,13 +160,13 @@ def verify():
         x=[abs(np.dot(b[0,40:-40],np.roll(b[1],k)[40:-40])) for k in range(-40,41)]
         iacc=max(x)/np.sqrt(np.sum(b[0]**2)*np.sum(b[1]**2))
         ears=10*np.log10(energy(c)[0]/energy(c)[1])
-        itd=focus.cues(c[0],c[1])[0]
-        print(f'E + room {amount}%: direct/room {ratio:.1f} dB, late similarity between ears {iacc:.2f}, '
+        itd=pair.cues(c[0],c[1])[0]
+        print(f'{surface}, room {amount}%: direct/room {ratio:.1f} dB, late similarity between ears {iacc:.2f}, '
               f'ear balance {ears:+.2f} dB, center {itd:+.0f} us')
-        assert abs(ears)<.6 and abs(itd)<15
+        # The pair itself measures 0.6 dB here, above 1 kHz.
+        assert abs(ears)<.75 and abs(itd)<15
 
 if __name__=='__main__':
-    whole,turned=design()
-    for rate in RATES:
-        build(whole,turned,rate)
-    verify()
+    design()
+    for s in SURFACES:
+        verify(s)

@@ -1,7 +1,6 @@
 """Build an ANC-on WH-1000XM6 pressure equalizer for post-BRIR use only."""
 from pathlib import Path
 import hashlib
-import struct
 import subprocess
 import sys
 
@@ -60,7 +59,7 @@ def design():
                delimiter=',',fmt='%.5f',header='Hz,measured_dB,smoothed_dB,EQ_dB,predicted_dB',comments='')
     return grid,sm,eq
 
-def fir(rate,grid,eq):
+def fir(rate,grid,eq,quiet=True):
     # Real cepstrum: causal minimum-phase spectral factor without linear-phase delay.
     taps=round(rate*.09)
     n=1<<int(np.ceil(np.log2(rate*2)))
@@ -74,7 +73,7 @@ def fir(rate,grid,eq):
     h=h.astype('<f4')
     actual=20*np.log10(abs(np.fft.rfft(h.astype(float),n)))
     err=max(abs(actual-db))
-    print(rate,taps,'max error dB',round(err,4),'range',actual.min(),actual.max())
+    if not quiet: print(rate,taps,'max error dB',round(err,4),'range',actual.min(),actual.max())
     if not (err<.05 and actual.max()<4.01 and actual.min()>-10.01):
         raise ValueError('EQ response out of bounds')
     return h
@@ -82,11 +81,5 @@ def fir(rate,grid,eq):
 if __name__=='__main__':
     OUT.mkdir(exist_ok=True)
     grid,sm,eq=design()
-    for rate in RATES:
-        h=fir(rate,grid,eq)
-        zero=np.zeros_like(h)
-        with (OUT/f'XM6-{rate}.fir').open('wb') as out:
-            out.write(struct.pack('<4sIIf',b'BRI2',rate,len(h),1))
-            out.write(np.stack([h,zero,zero,h]).astype('<f4').tobytes())
     for hz in [50,100,500,1000,2000,3000,4000,5000,8000,12000]:
         print(hz,*(round(np.interp(hz,grid,v),2) for v in (sm,eq,sm+eq)))

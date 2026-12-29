@@ -61,6 +61,7 @@ static void topSpeaker(double x,double y,double tx,double ty,NSColor *c,double k
     panel(box,8,.38);
     [self fit:NSMakeRect(14,22,box.size.width-28,box.size.height-50)];
     [self room];
+    [self boundaries];
     [self speaker:0 name:@"C" strength:1];
     [self speaker:30 name:@"L" strength:1];
     [self speaker:-30 name:@"R" strength:1];
@@ -134,14 +135,14 @@ static void draw(Palette &p){
     [NSGraphicsContext restoreGraphicsState];
     text(@"Three speakers, 2 m away",L+13,568,12,ink(.95));
     text(@"Head  22° left",L+13,394,13,[NSColor colorWithSRGBRed:.55 green:1 blue:.8 alpha:1]);
-    text(@"Room 40 %",R-13,394,13,K(),2);
+    text(@"Reflections 40 %",R-13,394,13,K(),2);
     text(@"Live 3D view",R-13,568,12,K(),2);
 
     heading(@"SHAPE IT",610,p);
-    NSArray *names=@[@"Head tracking",@"Room",@"Center",@"Ear fit & Front cue",@"Profiles",@"Source & output"];
+    NSArray *names=@[@"Lock in place",@"Room Reflections",@"Center Speaker",@"Speaker Placement",@"Wall Surface",@"Source & output"];
     NSArray *lines=@[@[@"Speakers stay put",@"as you turn, to ±40°"],@[@"Adds modeled wall",@"reflections and tail"],
-        @[@"Moves centered vocals",@"to a front speaker"],@[@"Adjusts the front",@"sound to your ears"],
-        @[@"A–E, 8030A, Bypass,",@"matched in loudness"],@[@"Shows the format",@"and connection"]];
+        @[@"Moves centered vocals",@"to a front speaker"],@[@"Walls behind the",@"speakers lift bass"],
+        @[@"Panels soften the",@"reflections"],@[@"Shows the format",@"and connection"]];
     const double cw=174,ch=82,gap=8;
     for(int i=0;i<6;i++){
         double x=L+(i%2)*(cw+gap),t=622+(i/2)*(ch+gap);
@@ -180,24 +181,23 @@ static void draw(Palette &p){
             }
             topHead(mx,hy,8.5,0,ink(1));
         }else if(i==3){
-            // The dip that Ear fit moves and Front cue deepens.
-            line(mx-27,my+24,mx+27,my+24,ink(.45));
-            for(int k=0;k<3;k++){
-                std::vector<NSPoint> v;
-                double at=(k-1)*9.,deep=k==1?30:25;
-                for(double q=-27;q<=27;q+=.75)v.push_back({mx+q,my-13-3*sin((q+27)/12)+deep*exp(-pow((q-at)/4.6,2))});
-                stroke(v,k==1?W():ink(.35),k==1?1.8:1,k!=1);
+            // A speaker in a corner, its bass confined to a quarter.
+            stroke({{mx-24,my+24},{mx-24,my-24},{mx+24,my-24}},K(),2.2);
+            for(int k=1;k<=3;k++){
+                auto a=[NSBezierPath bezierPath];
+                [a appendBezierPathWithArcWithCenter:NSMakePoint(mx-13,my-13) radius:9+k*9 startAngle:0 endAngle:90];
+                a.lineWidth=1.5;[K(1-.22*k) setStroke];[a stroke];
             }
-            arrow({mx-3,my-25},{mx-18,my-25},green,1.4,4);arrow({mx+3,my-25},{mx+18,my-25},green,1.4,4);
+            topSpeaker(mx-13,my-13,mx+10,my+10,W(),1.2);
         }else if(i==4){
-            NSArray *k=@[@"A",@"B",@"C",@"D",@"E"];
-            for(int j=0;j<5;j++){
-                double bx=mx-27+(j%3)*19+(j/3)*9.5,by=my-19+(j/3)*20;
-                NSRect b=NSMakeRect(bx,by,16,17);
-                auto q=[NSBezierPath bezierPathWithRoundedRect:b xRadius:4 yRadius:4];
-                [(j==4?W():ink(.14)) setFill];[q fill];
-                text(k[j],NSMidX(b),by+13,12,j==4?[NSColor colorWithSRGBRed:.1 green:.07 blue:.2 alpha:1]:ink(.95),1);
+            // Panels on a wall take the edge off a reflection.
+            line(mx-27,my-22,mx+27,my-22,K());
+            for(int j=-1;j<=1;j++){
+                auto q=[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(mx+j*18-7.5,my-22,15,7) xRadius:2 yRadius:2];
+                [W() setFill];[q fill];
             }
+            stroke({{mx-22,my+22},{mx,my-14}},ink(.95),2);
+            stroke({{mx,my-14},{mx+22,my+22}},ink(.5),1,true);
         }else{
             NSRect b=NSMakeRect(mx-29,my-24,58,17);
             [W() setFill];[[NSBezierPath bezierPathWithRoundedRect:b xRadius:4 yRadius:4] fill];
@@ -214,7 +214,7 @@ int main(int argc,char **argv){
         [NSApplication sharedApplication];
         if(argc<2)return 1;
         constexpr int k=4;
-        selected=6;roomAmount=40;centerAmount=100;headYaw=22;
+        mapping={true,2,1,1,.8f,1};headYaw=22;
         Ambience a;
         a.set(argc>2?[[NSImage alloc] initWithContentsOfFile:@(argv[2])]:nil,0);
         a.update(100,true);

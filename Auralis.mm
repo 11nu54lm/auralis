@@ -130,15 +130,13 @@ static int run(int argc,char **argv){
         return 2;
     }
     bool menu=argc==1 || !strncmp(argv[1],"-psn_",5);
-    bool tune=!menu && (!strcmp(argv[1],"tune") || !strcmp(argv[1],"tunetest"));
-    bool compare=!menu && (!strcmp(argv[1],"xm6") || !strcmp(argv[1],"xm6test"));
-    bool room=tune || compare || menu || !strcmp(argv[1],"room") || !strcmp(argv[1],"calibrate");
+    bool room=menu || !strcmp(argv[1],"room") || !strcmp(argv[1],"calibrate");
     if(menu){
         state.head=state.tail=state.errors=state.missedStats=0;
         state.maxTicks=0;state.next=-1;state.current={};
     }
     Session s;
-    bool test=!menu && (!strcmp(argv[1],"tunetest") || !strcmp(argv[1],"xm6test") || !strcmp(argv[1],"test") || !strcmp(argv[1],"calibrate"));
+    bool test=!menu && (!strcmp(argv[1],"test") || !strcmp(argv[1],"calibrate"));
     bool observe=!menu && !strcmp(argv[1],"observe");
     if(!room && !test && !observe && strcmp(argv[1],"music")) return 2;
     ID dest=readProp<ID>(1,kAudioHardwarePropertyDefaultOutputDevice);
@@ -199,34 +197,15 @@ static int run(int argc,char **argv){
     state.buffer=readProp<UInt32>(s.device,kAudioDevicePropertyBufferFrameSize);
     if(room){
         if(f.mSampleRate!=rate || physical!=rate) check(-1,"tap rate mismatch");
-        NSString *base=NSBundle.mainBundle.resourcePath;
-        auto path=[&](NSString *model){
-            return [base stringByAppendingPathComponent:
-                [NSString stringWithFormat:@"%@-%u.fir",model,(unsigned)rate]];
-        };
-        state.room=std::make_unique<Calypso>(path(@"8030A").fileSystemRepresentation,
-            path(@"XM6").fileSystemRepresentation,
-            path(@"Warm").fileSystemRepresentation,
-            path(@"Space").fileSystemRepresentation,
-            path(@"Depth").fileSystemRepresentation,
-            path(@"Focus").fileSystemRepresentation,
-            rate,state.buffer);
-        state.room->track(path(@"Turn8030A").fileSystemRepresentation,path(@"TurnSpace").fileSystemRepresentation,
-            path(@"TurnDepth").fileSystemRepresentation,path(@"TurnFocus").fileSystemRepresentation,rate);
-        state.room->furnish(path(@"Room").fileSystemRepresentation,path(@"TurnRoom").fileSystemRepresentation,rate,state.buffer);
-        state.room->centre(path(@"Center").fileSystemRepresentation,path(@"TurnCenter").fileSystemRepresentation,path(@"Ear").fileSystemRepresentation,rate,state.buffer);
-        printf("BRIR 8030A trim=%.5f\n",state.room->engine.trim);
+        state.room=std::make_unique<Calypso>(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,rate,state.buffer);
+        printf("BRIR 8030A trim=%.5f\n",state.room->trim);
         if(menu){
             scope.reset(rate);
-            state.room->selection=selected;
-            state.room->focus.shift=headShift;
-            state.room->ambience=roomAmount/50;
-            state.room->middle=centerAmount/100;
-            state.room->ear.choice=Ear::index(earFit,frontCue);
-            state.room->level.enabled=matching;
+            state.room->set(mapping);
+            state.room->level.enabled=true;
             route=strProp(dest,kAudioObjectPropertyName);
         }
-        else state.room->selection=tune?2:compare?1:0;
+        else state.room->set({false,2,0,1});
     }
     printf("frames=%u starting IO\n",state.buffer);
     check(AudioDeviceCreateIOProcID(s.device,process,nullptr,&s.io),"IOProc");
@@ -253,7 +232,7 @@ static int run(int argc,char **argv){
         notice=[NSString stringWithFormat:@"Connected    %.1f kHz    /    %u frames",rate/1000,state.buffer];
     }
     int seconds=room?36:30;
-    if(test) seconds=tune?25:compare?20:room?12:10;
+    if(test) seconds=room?12:10;
     else if(argc>2) seconds=std::clamp(atoi(argv[2]),room?10:1,room?600:180);
     int count=0,active=0;
     for(uint64_t i=0;(menu || i<unsigned(seconds*10)) && !done;i++) @autoreleasepool {
@@ -261,13 +240,9 @@ static int run(int argc,char **argv){
             [controls pump];
             if(!requested || done)break;
         } else usleep(100000);
-        if(tune){
-            if(i==unsigned(seconds*2)) state.room->selection=3;
-            if(i==unsigned(seconds*5)) state.room->selection=4;
-            if(i==unsigned(seconds*8)) state.room->selection=3;
-        } else if(room && !menu){
-            if(i==unsigned(seconds*2)) state.room->selection=compare?2:1;
-            if(i==unsigned(seconds*8)) state.room->selection=compare?1:0;
+        if(room && !menu){ // off, on, off
+            if(i==unsigned(seconds*2))state.room->set({true,2,0,1});
+            if(i==unsigned(seconds*8))state.room->set({false,2,0,1});
         }
         if(!room && !observe && i==29) state.gain=0;
         if(!room && !observe && i==49) state.gain=0.25f;
@@ -301,35 +276,26 @@ static int attempt(int argc,char **argv){
 }
 
 // A synthetic, silent display check. No audio session is opened in this mode.
-// --preview out.png [--frames] [--detail] [--profile 0-6] [--room 0-100] [--center 0-100] [--ear -20..20] [--cue 0-100] [--size -20..20] [--yaw -40..40] [--ir] [--settings] [--style …] [--stage …] [cover title artist album]
+// --preview out.png [--frames] [--detail] [--map placement 0-2,surface 0-1,headphones 0-1,room 0-100,center 0-100] [--yaw -40..40] [--ir] [--settings] [--style …] [--stage …] [cover title artist album]
+// Without --map, Spatial Mapping is off. Headphones 1 is the WH-1000XM6.
 static void preview(int argc,char **argv){
     int k=3;
     bool frames=k<argc && !strcmp(argv[k],"--frames"); // also save out.png.N every 80 ms
     if(frames)++k;
     bool detail=k<argc && !strcmp(argv[k],"--detail");
     if(detail)++k;
-    if(k+1<argc && !strcmp(argv[k],"--profile")){
-        [controls.profiles selectItemAtIndex:std::clamp(atoi(argv[k+1]),0,Calypso::modes-1)];
-        [controls choose:controls.profiles];k+=2;
-    }
-    if(k+1<argc && !strcmp(argv[k],"--room")){
-        controls.roomy.doubleValue=atof(argv[k+1]);[controls furnish:controls.roomy];k+=2;
-    }
-    if(k+1<argc && !strcmp(argv[k],"--center")){
-        controls.voice.doubleValue=atof(argv[k+1]);[controls front:controls.voice];k+=2;
-    }
-    for(NSSlider *s in @[controls.fit,controls.cue])
-        if(k+1<argc && !strcmp(argv[k],s==controls.fit?"--ear":"--cue")){
-            s.doubleValue=atof(argv[k+1]);[controls adapt:s];k+=2;
-        }
-    if(k+1<argc && !strcmp(argv[k],"--size")){
-        controls.head.doubleValue=atof(argv[k+1]);[controls resize:controls.head];k+=2;
+    if(k+1<argc && !strcmp(argv[k],"--map")){
+        int place=2,walls=1,phones=1;double room=0,center=0;
+        sscanf(argv[k+1],"%d,%d,%d,%lf,%lf",&place,&walls,&phones,&room,&center);
+        controls.place.selectedSegment=std::clamp(place,0,2);
+        controls.walls.selectedSegment=std::clamp(walls,0,1);
+        controls.phones.selectedSegment=phones?0:1;
+        controls.roomy.doubleValue=room;controls.voice.doubleValue=center;
+        mapping.on=true;[controls shape:nil];k+=2;
     }
     if(k+1<argc && !strcmp(argv[k],"--yaw")){headYaw=atof(argv[k+1]);k+=2;}
     if(k<argc && !strcmp(argv[k],"--ir")){
-        for(NSView *c in controls.view.settings)if([c isKindOfClass:NSSegmentedControl.class] && c!=controls.gain){
-            ((NSSegmentedControl*)c).selectedSegment=1;[controls.view zoom:(NSSegmentedControl*)c];
-        }
+        controls.zoom.selectedSegment=1;[controls.view zoom:controls.zoom];
         ++k;
     }
     bool panelShot=k<argc && !strcmp(argv[k],"--settings"); // the visualizer's settings panel

@@ -5,15 +5,13 @@
 #include "Scope.hpp"
 #include "Head.h"
 static Scope scope;
+static NSArray<NSString*> *placementNames(){return @[@"Free-standing",@"Near Wall",@"Near Corner"];}
+static NSArray<NSString*> *surfaceNames(){return @[@"Hard",@"Soft"];}
 static bool connected=false,requested=false,demo=false;
-static int selected=0; // profile at launch
+// What the controls show. Starts off, the rest is restored from the last launch.
+static Mapping mapping;
 static NSString *route=@"Not connected";
 static NSString *notice=@"Play something in Music, then connect";
-static bool matching=true;
-static float centerAmount=0; // percent of the shared signal from the front speaker, profile E only
-static float earFit=0,frontCue=0; // percent, shape of the front speaker's cue, needs Center
-static float roomAmount=0; // percent of added room
-static float headShift=0; // us added to the interaural delay, profile E only
 #include "Wordmark.h"
 static NSColor *ink(double alpha){return [NSColor colorWithWhite:1 alpha:alpha];}
 static NSColor *tinted(Tint c,double alpha=1){return [NSColor colorWithSRGBRed:c.r green:c.g blue:c.b alpha:alpha];}
@@ -150,12 +148,11 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 @interface Waves : NSView {
     std::vector<Extrema> live,curves[4];
     std::unique_ptr<EffectiveIR> ir;
-    float irShift,irRoom,irCenter;
-    int irEar;
+    Mapping irFor;
     double peak[2],lastSignal,pos[4],height[4],lastPoll,current,irGain;
     double envelope[2][48],phase,lastWeave;
     double low,bass,bassMean,air,level,kick,pulse[pulses];
-    int span,irMode,zoomIndex;
+    int span,zoomIndex;
     Ambience ambience;
     MusicBridge *bridge;
     QualityReader *quality;
@@ -232,11 +229,11 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         for(int j=0;j<3;j++)buttons[j].enabled=NO;
         slider.enabled=NO;
         edit=[self plain:@"Edit Spatial Audio Mapping & IR" frame:NSMakeRect(inset,812,R-inset,48) action:@selector(page:)];
-        edit.toolTip=@"Profile, level and impulse response details";
+        edit.toolTip=@"Speakers, room and impulse response details";
         back=[self plain:@"‹   Close" frame:NSMakeRect(pageW+L,35,80,34) action:@selector(page:)];
         back.font=face(19);back.alignment=NSTextAlignmentLeft;back.keyEquivalent=@"\033";
         tracker=[HeadTracker new];
-        recenter=[self plain:@"Recenter" frame:NSMakeRect(pageW+R-58,445,58,24) action:@selector(recenter:)];
+        recenter=[self plain:@"Recenter" frame:NSMakeRect(pageW+R-58,409,58,24) action:@selector(recenter:)];
         recenter.font=face(13);recenter.toolTip=@"Make your current direction the front";
         scene=[[SceneView alloc] initWithFrame:NSMakeRect(pageW+L,568,R-L,340)];
         [self addSubview:scene];
@@ -272,7 +269,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     for(NSView *v in self.settings)v.hidden=!detail;
     scene.hidden=!detail || charts;
     back.hidden=!detail;recenter.hidden=!detail || !tracker.running;
-    edit.toolTip=detail?@"Close the panel on the right":@"Profile, level and impulse response details";
+    edit.toolTip=detail?@"Close the panel on the right":@"Speakers, room and impulse response details";
     self.needsDisplay=YES;
 }
 // Page units stay fixed when the window is scaled to a small screen or widened.
@@ -304,10 +301,12 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 }
 -(void)refreshIR{
     int hz=connected?(int)state.rate:44100;
-    if(!ir || irMode!=selected || int(ir->rate)!=hz || irShift!=headShift || irRoom!=roomAmount || irCenter!=centerAmount || irEar!=Ear::index(earFit,frontCue)){
-        irMode=selected;irShift=headShift;irRoom=roomAmount;irCenter=centerAmount;irEar=Ear::index(earFit,frontCue);
-        ir=std::make_unique<EffectiveIR>(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,hz,irMode,irShift,irCenter/100,irEar);
-        if(irMode && irRoom>0)ir->furnish(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,irRoom/50);
+    auto same=[&](const Mapping &a,const Mapping &b){
+        return a.on==b.on && a.placement==b.placement && a.surface==b.surface && a.phones==b.phones && a.room==b.room && a.center==b.center;
+    };
+    if(!ir || int(ir->rate)!=hz || !same(irFor,mapping)){
+        irFor=mapping;
+        ir=std::make_unique<EffectiveIR>(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,hz,mapping);
         for(int p=0;p<4;p++){
             auto &v=ir->path[p];
             auto it=std::max_element(v.begin(),v.end(),[](float a,float b){return fabsf(a)<fabsf(b);});
@@ -606,13 +605,15 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         text(levelText(peak[c]),363,y,14,ink(1),2);
         text(@"dBFS",R,y,12,tinted(cool),2);
     }
-    BOOL processed=live_ && selected!=0;
-    [self section:@"SPATIAL AUDIO MAPPING PROCESSING" y:722 state:!live_?@"STANDBY":processed?@"ACTIVE":@"BYPASS" lit:processed];
-    text(@"Profile",inset,757,13,tinted(warm));
-    panel(NSMakeRect(146,738,R-146,28));
+    BOOL processed=live_ && mapping.on;
+    [self section:@"SPATIAL AUDIO MAPPING PROCESSING" y:722 state:!live_?@"STANDBY":processed?@"ACTIVE":@"OFF" lit:processed];
+    text(@"Mapping",inset,757,13,tinted(warm));
+    text(mapping.on?[NSString stringWithFormat:@"%@  ·  %@ walls",placementNames()[mapping.placement],surfaceNames()[mapping.surface]]:@"Off, original sound",
+        158,757,14,ink(1),0,R-158-50);
     text(@"Level",inset,790,13,tinted(warm));
     text([NSString stringWithFormat:@"%+.1f dB",20*log10(std::max(1e-8,irGain/ir->trim))],158,790,14,ink(1));
-    text(matching?@"A-weighted + Preamp":@"Preamp",R,790,12,tinted(cool),2);
+    const bool peaks=connected && state.room && state.room->level.lowered.load()<.944f;
+    text(!mapping.on?@"Original level":peaks?@"Lowered for peaks":@"Matched to source",R,790,12,tinted(cool),2);
 
     panel(NSMakeRect(inset,812,R-inset,48),6,.5);
     NSRect orb=NSMakeRect(82,821,30,30);
@@ -625,26 +626,18 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     auto &p=ambience.to;
     Tint cool=pale(p[1],.6),warm=pale(p[0],.6);
     text(@"Spatial Mapping",L-bearing(@"Spatial Mapping",44),124,44,ink(1));
-    [self section:@"PROFILE" y:162 state:nil lit:NO];
-    panel(NSMakeRect(L,176,R-L,30));
-    text(@"Preamp",L,238,14,tinted(warm));
-
-    BOOL e=selected==6;
-    text(@"Room",L,313,14,tinted(warm,selected?1:.55));
-    text(selected?[NSString stringWithFormat:@"%.0f %%",roomAmount]:@"–",R,313,13,ink(selected?1:.7),2);
-    text(@"Center",L,342,14,tinted(warm,e?1:.55));
-    text(e?[NSString stringWithFormat:@"%.0f %%",centerAmount]:@"E only",R,342,13,ink(e?1:.7),2);
-    BOOL shaped=e && centerAmount>0;
-    NSString *needs=e?@"Needs Center":@"E only";
-    text(@"Ear fit",L,371,14,tinted(warm,shaped?1:.55));
-    text(shaped?[NSString stringWithFormat:@"%+.0f %%",earFit]:needs,R,371,13,ink(shaped?1:.7),2);
-    text(@"Front cue",L,400,14,tinted(warm,shaped?1:.55));
-    text(shaped?[NSString stringWithFormat:@"%.0f %%",frontCue]:needs,R,400,13,ink(shaped?1:.7),2);
-    text(@"Head size",L,429,14,tinted(warm,e?1:.55));
-    text(e?[NSString stringWithFormat:@"%+.0f %%",headShift/Focus::itd*100]:@"E only",R,429,13,ink(e?1:.7),2);
-
-    text(!selected?@"Not in Bypass":tracker.running?tracker.status:@"Uses the camera",tracker.running?R-66:R,462,13,ink(selected?1:.7),2,175);
-    if(tracker.running)panel(NSMakeRect(R-58,445,58,24),6,.45);
+    [self section:@"YOUR LISTENING ROOM" y:162 state:nil lit:NO];
+    const BOOL on=mapping.on;
+    auto row=[&](NSString *name,double y,BOOL used){text(name,L,y,14,tinted(warm,used?1:.55));};
+    auto amount=[&](double v,double y){text(on?[NSString stringWithFormat:@"%.0f %%",v]:@"–",R,y,13,ink(on?1:.7),2);};
+    row(@"Spatial Mapping",192,YES);
+    row(@"Speaker Placement",228,on);
+    row(@"Wall Surface",264,on);
+    row(@"Room Reflections",300,on);amount(mapping.room*50,300);
+    row(@"Center Speaker",336,on);amount(mapping.center*100,336);
+    row(@"Headphones",372,on);
+    text(!on?@"Needs Spatial Mapping":tracker.running?tracker.status:@"Uses the camera",tracker.running?R-66:R,426,13,ink(on?1:.7),2,tracker.running?160:170);
+    if(tracker.running)panel(NSMakeRect(R-58,409,58,24),6,.45);
 
     if(!charts){
         [self section:@"ROOM, SPEAKERS AND HEAD" y:496 state:nil lit:NO];
@@ -652,7 +645,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         scene.warm=warm;scene.cool=cool;
         return;
     }
-    [self section:connected?@"IMPULSE RESPONSE — ACTIVE":@"IMPULSE RESPONSE — PRESET" y:496 state:nil lit:NO];
+    [self section:connected?@"IMPULSE RESPONSE — ACTIVE":@"IMPULSE RESPONSE — OFFLINE" y:496 state:nil lit:NO];
     text([NSString stringWithFormat:@"%.1f kHz  /  %zu taps  ·  Incl. EQ & gain",ir->rate/1000.,ir->path[0].size()],L,515,12,ink(.9));
     NSArray *names=@[@"Left speaker → Left ear",@"Left speaker → Right ear",@"Right speaker → Left ear",@"Right speaker → Right ear"];
     NSArray *codes=@[@"LL",@"LR",@"RL",@"RR"];
@@ -674,7 +667,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         }
         trace(curves[j],0,NSMakeRect(L+13,y+23,R-L-26,34),irGain*vertical,tinted(j%2?cool:warm));
     }
-    text([NSString stringWithFormat:@"Time in ms  ·  Scale ×%.0f  ·  %@  %+.1f dB",vertical,matching?@"A-weighted + Preamp":@"Preamp",20*log10(std::max(1.e-8,irGain/ir->trim))],L,908,12,ink(.95));
+    text([NSString stringWithFormat:@"Time in ms  ·  Scale ×%.0f  ·  %@  %+.1f dB",vertical,@"Level",20*log10(std::max(1.e-8,irGain/ir->trim))],L,908,12,ink(.95));
 }
 -(void)drawLoad{
     if(connected && state.room){ // footer, right column
@@ -767,12 +760,12 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
 @property(nonatomic,strong) OptionsPanel *options;
 @property(nonatomic,strong) NSButton *titles; // English titles, also in the visualizer's settings
 @property(nonatomic,strong) NSButton *gear; // over the visualizer while the pointer moves
-@property(nonatomic,strong) NSPopUpButton *profiles,*panelProfiles; // same choice, player and panel
-@property(nonatomic,strong) NSSegmentedControl *gain;
-@property(nonatomic,strong) NSSlider *head;
+@property(nonatomic,strong) NSSwitch *power,*panelPower; // same choice, player and panel
+@property(nonatomic,strong) NSSegmentedControl *place,*walls,*phones,*zoom;
+@property(nonatomic,strong) NSSlider *roomy,*voice;
 @property(nonatomic,strong) NSButton *track;
-@property(nonatomic,strong) NSSlider *roomy,*voice,*fit,*cue;
-@property(nonatomic) BOOL resume; // Bypass paused head tracking
+@property(nonatomic,strong) NSMenuItem *powerItem;
+@property(nonatomic) BOOL resume; // switching off paused head tracking
 @property(nonatomic,strong) NSButton *connect;
 @end
 static Monitor *controls;
@@ -889,11 +882,6 @@ static Monitor *controls;
     requested=!requested;
     self.connect.title=requested?@"Disconnect":@"Connect to Music";
 }
--(void)matching:(NSButton*)button{
-    matching=button.state==NSControlStateValueOn;
-    if(state.room)state.room->level.enabled=matching;
-    self.view.needsDisplay=YES;
-}
 -(void)track:(NSButton*)button{
     if(button.state==NSControlStateValueOn)[self.view.tracker start];
     else [self.view.tracker stop];
@@ -905,65 +893,40 @@ static Monitor *controls;
     self.titles.state=((OptionsView*)self.options.contentView).english.state=button.state;
     self.view.needsDisplay=YES;
 }
--(void)front:(NSSlider*)slider{
-    centerAmount=round(slider.doubleValue);
-    if(state.room)state.room->middle=centerAmount/100;
-    if(!demo)[NSUserDefaults.standardUserDefaults setDouble:centerAmount forKey:@"center"];
-    self.fit.enabled=self.cue.enabled=selected==6 && centerAmount>0;
-    self.view.needsDisplay=YES;
+// Any of the room's controls. Reads them all, then updates the sound, the drawing and the settings.
+-(void)shape:(id)sender{
+    mapping.placement=(int)self.place.selectedSegment;
+    mapping.surface=(int)self.walls.selectedSegment;
+    mapping.phones=self.phones.selectedSegment==0;
+    mapping.room=round(self.roomy.doubleValue)/50;
+    mapping.center=round(self.voice.doubleValue)/100;
+    [self apply];
+    if(demo)return;
+    auto d=NSUserDefaults.standardUserDefaults;
+    [d setInteger:mapping.placement forKey:@"placement"];
+    [d setInteger:mapping.surface forKey:@"surface"];
+    [d setInteger:mapping.phones forKey:@"phones"];
+    [d setDouble:round(self.roomy.doubleValue) forKey:@"room"];
+    [d setDouble:round(self.voice.doubleValue) forKey:@"center"];
 }
--(void)adapt:(NSSlider*)slider{
-    double step=slider==self.fit?1:10; // the filters exist in these steps
-    double v=step*round(slider.doubleValue/step);
-    slider.doubleValue=v;
-    (slider==self.fit?earFit:frontCue)=v;
-    if(state.room)state.room->ear.choice=Ear::index(earFit,frontCue);
-    if(!demo)[NSUserDefaults.standardUserDefaults setDouble:v forKey:slider==self.fit?@"earFit":@"frontCue"];
-    self.view.needsDisplay=YES;
-}
--(void)furnish:(NSSlider*)slider{
-    roomAmount=round(slider.doubleValue);
-    if(state.room)state.room->ambience=roomAmount/50;
-    if(!demo)[NSUserDefaults.standardUserDefaults setDouble:roomAmount forKey:@"room"];
-    self.view.needsDisplay=YES;
-}
--(void)resize:(NSSlider*)slider{
-    double v=slider.doubleValue;
-    if(fabs(v)<1)slider.doubleValue=v=0;
-    headShift=round(v)/100*Focus::itd;
-    if(state.room)state.room->focus.shift=headShift;
-    if(!demo)[NSUserDefaults.standardUserDefaults setDouble:round(v) forKey:@"headSize"];
-    self.view.needsDisplay=YES;
-}
--(void)choose:(id)sender {
-    self.view.needsDisplay=YES;
-    int k=[sender isKindOfClass:NSMenuItem.class]?(int)[sender tag]:
-          sender==self.gain?Calypso::modes+(int)self.gain.selectedSegment:(int)(sender==self.panelProfiles?self.panelProfiles:self.profiles).indexOfSelectedItem;
-    if(k==Calypso::modes+3){done=1;requested=false;return;}
-    if(k<Calypso::modes){
-        selected=k;
-        [self.profiles selectItemAtIndex:k];[self.panelProfiles selectItemAtIndex:k];
-        self.head.enabled=k==6;
-        self.track.enabled=self.roomy.enabled=k!=0;
-        self.voice.enabled=k==6;
-        self.fit.enabled=self.cue.enabled=k==6 && centerAmount>0;
-        if(!k && self.view.tracker.running){ // do not leave the camera on for nothing
-            self.track.state=NSControlStateValueOff;[self.view.tracker stop];
-            self.resume=YES;
-        }else if(k && self.resume){
-            self.resume=NO;
-            self.track.state=NSControlStateValueOn;[self.view.tracker start];
-        }
-        if(state.room)state.room->selection=k;
-    }else{
-        self.gain.selectedSegment=k-Calypso::modes;
-        const float g[]={.25f,.5f,1.f};
-        state.gain=g[k-Calypso::modes];
+-(void)power:(id)sender{
+    mapping.on=sender==self.powerItem?!mapping.on:((NSSwitch*)sender).state==NSControlStateValueOn;
+    if(!mapping.on && self.view.tracker.running){ // do not leave the camera on for nothing
+        self.track.state=NSControlStateValueOff;[self.view.tracker stop];
+        self.resume=YES;
+    }else if(mapping.on && self.resume){
+        self.resume=NO;
+        self.track.state=NSControlStateValueOn;[self.view.tracker start];
     }
-    for(NSMenuItem *entry in self.item.menu.itemArray)
-        if(entry.action==@selector(choose:))
-            entry.state=(entry.tag==selected || entry.tag==Calypso::modes+self.gain.selectedSegment);
+    [self apply];
 }
+-(void)apply{
+    self.power.state=self.panelPower.state=self.powerItem.state=mapping.on?NSControlStateValueOn:NSControlStateValueOff;
+    for(NSControl *c in @[self.place,self.walls,self.phones,self.roomy,self.voice,self.track])c.enabled=mapping.on;
+    if(state.room)state.room->set(mapping);
+    self.view.needsDisplay=YES;
+}
+-(void)quit:(id)sender{done=1;requested=false;}
 -(void)install{
     [NSApplication sharedApplication];
     NSApp.delegate=self;
@@ -979,14 +942,10 @@ static Monitor *controls;
     NSMenuItem *adjust=[menu addItemWithTitle:@"Visualizer Settings…" action:@selector(adjust:) keyEquivalent:@","];
     adjust.target=self;
     [menu addItem:NSMenuItem.separatorItem];
-    NSArray *names=@[@"Bypass",@"8030A (No EQ)",@"A   XM6 Reference",@"B   Warmer Bass, Softer Treble",
-                     @"C   More Reflections (from B)",@"D   Extended Bass (from B)",@"E   Centered & Clearer (from D)"];
-    int k=0;
-    for(NSString *name in [names arrayByAddingObjectsFromArray:@[@"−12 dB",@"−6 dB",@"0 dB",@"Quit Auralis"]]){
-        if(k==Calypso::modes || k==Calypso::modes+3)[menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *entry=[menu addItemWithTitle:name action:@selector(choose:) keyEquivalent:@""];
-        entry.tag=k++;entry.target=self;
-    }
+    self.powerItem=[menu addItemWithTitle:@"Spatial Mapping" action:@selector(power:) keyEquivalent:@""];
+    self.powerItem.target=self;
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"Quit Auralis" action:@selector(quit:) keyEquivalent:@""].target=self;
     self.item.menu=menu;
     self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,pageW,pageH)
         styleMask:NSWindowStyleMaskFullSizeContentView|NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
@@ -998,20 +957,40 @@ static Monitor *controls;
     self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     self.view=[[Waves alloc] initWithFrame:NSMakeRect(0,0,pageW,pageH)];
     self.window.contentView=self.view;
-    auto popup=[&](NSRect frame){
-        NSPopUpButton *b=[[NSPopUpButton alloc] initWithFrame:frame pullsDown:NO];
-        b.bordered=NO;b.font=face(14);
-        [b setAccessibilityLabel:@"Profile"];
-        [b addItemsWithTitles:names];
-        b.target=self;b.action=@selector(choose:);
+    auto power=[&](double y){
+        NSSwitch *b=[NSSwitch new];
+        b.controlSize=NSControlSizeSmall;
+        NSSize size=b.fittingSize;
+        b.frame=NSMakeRect(R-size.width,y-size.height/2,size.width,size.height);
+        b.toolTip=@"Plays the music through speakers in a room. Off is the original sound at the same loudness.";
+        [b setAccessibilityLabel:@"Spatial Mapping"];
+        b.target=self;b.action=@selector(power:);
         return b;
     };
-    self.profiles=popup(NSMakeRect(150,737,R-156,30));
-    self.panelProfiles=popup(NSMakeRect(L+6,176,R-L-12,30));
-    self.gain=[NSSegmentedControl segmentedControlWithLabels:@[@"−12 dB",@"−6 dB",@"0 dB"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(choose:)];
-    self.gain.frame=NSMakeRect(R-222,218,222,30);
-    [self.gain setAccessibilityLabel:@"Preamp"];
-    self.gain.selectedSegment=2;
+    self.power=power(752);
+    self.panelPower=power(187);
+    const double column=158; // left edge of the panel's controls
+    NSColor *violet=[NSColor colorWithSRGBRed:.42 green:.36 blue:.62 alpha:1];
+    auto choice=[&](NSArray *labels,double y,NSString *name,NSString *tip,NSInteger index){
+        NSSegmentedControl *c=[NSSegmentedControl segmentedControlWithLabels:labels trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(shape:)];
+        c.frame=NSMakeRect(column,y-19,R-column,28);
+        c.segmentDistribution=NSSegmentDistributionFillEqually;
+        c.font=face(13);c.selectedSegmentBezelColor=violet;c.selectedSegment=index;c.toolTip=tip;
+        [c setAccessibilityLabel:name];
+        return c;
+    };
+    auto amount=[&](double y,NSString *name,NSString *tip){
+        NSSlider *c=[NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(shape:)];
+        c.frame=NSMakeRect(column,y-17,R-column-46,24);
+        c.trackFillColor=[NSColor colorWithSRGBRed:.62 green:.56 blue:.82 alpha:1];c.toolTip=tip;
+        [c setAccessibilityLabel:name];
+        return c;
+    };
+    self.place=choice(placementNames(),228,@"Speaker Placement",@"Boundaries behind the speakers leave the bass less space to spread, so it gets stronger. Direction and distance stay the same.",mapping.placement);
+    self.walls=choice(surfaceNames(),264,@"Wall Surface",@"Soft puts absorber panels on the walls. Reflections lose treble, the direct sound does not.",mapping.surface);
+    self.roomy=amount(300,@"Room Reflections",@"Adds wall reflections and reverberation to move the sound out of your head. Start near 50 %.");
+    self.voice=amount(336,@"Center Speaker",@"Plays vocals and other centered sounds from a measured speaker straight ahead. Start near 70 %.");
+    self.phones=choice(@[@"WH-1000XM6",@"Other"],372,@"Headphones",@"Removes the WH-1000XM6's own coloration. Other plays without correction.",!mapping.phones);
     self.connect=[NSButton buttonWithTitle:@"Connect to Music" target:self action:@selector(toggle:)];
     self.connect.frame=NSMakeRect(R-118,38,118,28);
     self.connect.bordered=NO;self.connect.font=face(13);self.connect.contentTintColor=NSColor.whiteColor;
@@ -1023,63 +1002,40 @@ static Monitor *controls;
     expand.toolTip=@"Full Screen Visualizer (⌃⌘F)";[expand setAccessibilityLabel:@"Full Screen Visualizer"];
     expand.keyEquivalent=@"f";expand.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagControl;
     [self.view addSubview:expand];
-    NSSegmentedControl *zoom=[NSSegmentedControl segmentedControlWithLabels:@[@"Room 3D",@"20 ms",@"100 ms",@"Full"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self.view action:@selector(zoom:)];
+    NSSegmentedControl *zoom=self.zoom=[NSSegmentedControl segmentedControlWithLabels:@[@"Room 3D",@"20 ms",@"100 ms",@"Full"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self.view action:@selector(zoom:)];
     zoom.frame=NSMakeRect(L,526,R-L,30);zoom.selectedSegment=0;
     [zoom setAccessibilityLabel:@"Room view or impulse response range"];
-    NSButton *match=[NSButton checkboxWithTitle:@"A-weighted level matching" target:self action:@selector(matching:)];
-    match.frame=NSMakeRect(L,258,200,26);match.font=face(14);match.state=NSControlStateValueOn;
     NSButton *titles=self.titles=[NSButton checkboxWithTitle:@"English titles" target:self action:@selector(translate:)];
-    titles.frame=NSMakeRect(R-104,258,104,26);titles.font=face(14);
-    titles.frame=NSMakeRect(R-ceil(titles.fittingSize.width),258,ceil(titles.fittingSize.width),26);
+    titles.font=face(14);
+    titles.frame=NSMakeRect(L,442,ceil(titles.fittingSize.width),26);
     titles.toolTip=@"Shows Japanese songs under their English catalog names. Sends the title and artist to Apple.";
     if(!demo){
         [NSUserDefaults.standardUserDefaults registerDefaults:@{@"englishTitles":@YES}];
         self.view.finder.enabled=[NSUserDefaults.standardUserDefaults boolForKey:@"englishTitles"];
     }
     titles.state=demo || self.view.finder.enabled?NSControlStateValueOn:NSControlStateValueOff;
-    self.head=[NSSlider sliderWithValue:0 minValue:-20 maxValue:20 target:self action:@selector(resize:)];
-    self.head.frame=NSMakeRect(108,412,R-108-64,24);
-    self.head.trackFillColor=[NSColor colorWithSRGBRed:.62 green:.56 blue:.82 alpha:1];
-    self.head.toolTip=@"Scales the time difference between the ears. Pick the setting where voices sit in front and sides feel natural.";
-    [self.head setAccessibilityLabel:@"Head size"];
-    self.roomy=[NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(furnish:)];
-    self.roomy.frame=NSMakeRect(108,296,R-108-64,24);
-    self.roomy.trackFillColor=self.head.trackFillColor;
-    self.roomy.toolTip=@"Adds wall reflections and reverberation to move the sound out of your head. Start near 50 %.";
-    [self.roomy setAccessibilityLabel:@"Room"];
-    self.voice=[NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(front:)];
-    self.voice.frame=NSMakeRect(108,325,R-108-64,24);
-    self.voice.trackFillColor=self.head.trackFillColor;
-    self.voice.toolTip=@"Plays vocals and other centered sounds from a measured speaker straight ahead. Start near 70 %.";
-    [self.voice setAccessibilityLabel:@"Center"];
-    self.fit=[NSSlider sliderWithValue:0 minValue:-20 maxValue:20 target:self action:@selector(adapt:)];
-    self.fit.frame=NSMakeRect(108,354,R-108-64,24);
-    self.fit.toolTip=@"Matches the front cue to your ears. Move slowly and stop where the voice jumps forward.";
-    [self.fit setAccessibilityLabel:@"Ear fit"];
-    self.cue=[NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(adapt:)];
-    self.cue.frame=NSMakeRect(108,383,R-108-64,24);
-    self.cue.toolTip=@"Exaggerates what tells your ears that a sound is in front.";
-    [self.cue setAccessibilityLabel:@"Front cue"];
-    self.fit.trackFillColor=self.cue.trackFillColor=self.head.trackFillColor;
-    self.track=[NSButton checkboxWithTitle:@"Head tracking" target:self action:@selector(track:)];
-    self.track.frame=NSMakeRect(L,444,112,26);self.track.font=face(14);
-    self.track.toolTip=@"Keeps the speakers in place while you turn your head. Video is analyzed on this Mac and never saved.";
+    self.track=[NSButton checkboxWithTitle:@"Lock Speakers in Place" target:self action:@selector(track:)];
+    self.track.font=face(14);
+    self.track.frame=NSMakeRect(L,408,ceil(self.track.fittingSize.width),26);
+    self.track.toolTip=@"Follows your head with the camera, so the speakers stay where they are when you turn. Video is analyzed on this Mac and never saved.";
     if(!demo){
         style.load();
-        self.roomy.doubleValue=roomAmount=[NSUserDefaults.standardUserDefaults doubleForKey:@"room"];
-        self.voice.doubleValue=centerAmount=[NSUserDefaults.standardUserDefaults doubleForKey:@"center"];
-        self.fit.doubleValue=earFit=[NSUserDefaults.standardUserDefaults doubleForKey:@"earFit"];
-        self.cue.doubleValue=frontCue=[NSUserDefaults.standardUserDefaults doubleForKey:@"frontCue"];
-        self.head.doubleValue=[NSUserDefaults.standardUserDefaults doubleForKey:@"headSize"];
-        headShift=self.head.doubleValue/100*Focus::itd;
+        auto d=NSUserDefaults.standardUserDefaults;
+        Mapping first;
+        [d registerDefaults:@{@"placement":@(first.placement),@"surface":@(first.surface),@"phones":@(first.phones)}];
+        self.place.selectedSegment=std::clamp<NSInteger>([d integerForKey:@"placement"],0,Mapping::placements-1);
+        self.walls.selectedSegment=std::clamp<NSInteger>([d integerForKey:@"surface"],0,Mapping::surfaces-1);
+        self.phones.selectedSegment=[d integerForKey:@"phones"]?0:1;
+        self.roomy.doubleValue=[d doubleForKey:@"room"];
+        self.voice.doubleValue=[d doubleForKey:@"center"];
     }
-    self.view.settings=@[self.panelProfiles,self.gain,zoom,match,self.head,self.track,self.roomy,self.voice,self.fit,self.cue,titles];
+    self.view.settings=@[self.panelPower,self.place,self.walls,self.roomy,self.voice,self.phones,self.track,zoom,titles];
     for(NSView *v in self.view.settings)[v setFrameOrigin:NSMakePoint(v.frame.origin.x+pageW,v.frame.origin.y)];
-    for(NSView *v in [self.view.settings arrayByAddingObjectsFromArray:@[self.profiles,self.connect]])[self.view addSubview:v];
-    self.gain.font=zoom.font=face(13);
-    self.gain.selectedSegmentBezelColor=zoom.selectedSegmentBezelColor=[NSColor colorWithSRGBRed:.42 green:.36 blue:.62 alpha:1];
+    for(NSView *v in [self.view.settings arrayByAddingObjectsFromArray:@[self.power,self.connect]])[self.view addSubview:v];
+    zoom.font=face(13);zoom.selectedSegmentBezelColor=violet;
     [self.view layoutPage];
-    [self.profiles selectItemAtIndex:selected];[self choose:self.profiles];[self choose:self.gain];
+    state.gain=1;
+    [self shape:nil];
     CGFloat available=NSScreen.mainScreen.visibleFrame.size.height-40;
     if(available<pageH){
         CGFloat scale=available/pageH;
