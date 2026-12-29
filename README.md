@@ -145,5 +145,3 @@ Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://
 No license has been chosen for the source code yet.
 
 Auralis is an independent project. It is not affiliated with Apple, Sony or Genelec, whose names are trademarks of their owners.
-
-<sub>Development notes, in Japanese: [notes](docs/NOTES.ja.md) · [tunings](docs/BALANCE.md) · [speaker data](docs/PHASE2.md) · [headphone correction](docs/PHASE3.md) · [test log](docs/RESULTS.md)</sub>
