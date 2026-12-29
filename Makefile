@@ -6,9 +6,9 @@ ears=$(foreach rate,$(rates),build/Ear-$(rate).fir)
 turns=$(foreach model,8030A Space Depth Focus Room Center,$(foreach rate,$(rates),build/Turn$(model)-$(rate).fir))
 all: $(app)/Contents/MacOS/Auralis
 
-$(app)/Contents/MacOS/Auralis: Auralis.mm Info.plist Music.h Quality.h Names.h Wordmark.h Artwork.h Head.h EffectiveIR.hpp Menu.h Scope.hpp Space.h build/Auralis.icns Calypso.hpp Level.hpp AWeights.inc Mimo.hpp Focus.hpp Ear.hpp ATTRIBUTION.md $(banks) $(turns) $(ears) Makefile
+$(app)/Contents/MacOS/Auralis: Auralis.mm Info.plist Music.h Quality.h Names.h Wordmark.h Artwork.h Head.h EffectiveIR.hpp Menu.h Scope.hpp Space.h Stage.h build/Auralis.icns Calypso.hpp Level.hpp AWeights.inc Mimo.hpp Focus.hpp Ear.hpp ATTRIBUTION.md $(banks) $(turns) $(ears) Makefile
 	mkdir -p $(@D) $(resources)
-	clang++ -std=c++17 -O3 -Wall -fobjc-arc -mmacosx-version-min=14.2 -framework AppKit -framework CoreText -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Vision -framework OSLog -framework CoreAudio -framework Accelerate Auralis.mm -o $@
+	clang++ -std=c++17 -O3 -Wall -fobjc-arc -mmacosx-version-min=14.2 -framework AppKit -framework CoreText -framework Metal -framework QuartzCore -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Vision -framework OSLog -framework CoreAudio -framework Accelerate Auralis.mm -o $@
 	cp Info.plist $(app)/Contents/
 	cp build/Auralis.icns $(banks) $(turns) $(ears) ATTRIBUTION.md $(resources)/
 	codesign -fs - $(app)

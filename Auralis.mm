@@ -301,7 +301,7 @@ static int attempt(int argc,char **argv){
 }
 
 // A synthetic, silent display check. No audio session is opened in this mode.
-// --preview out.png [--frames] [--detail] [--profile 0-6] [--room 0-100] [--center 0-100] [--ear -20..20] [--cue 0-100] [--size -20..20] [--yaw -40..40] [--ir] [cover title artist album]
+// --preview out.png [--frames] [--detail] [--profile 0-6] [--room 0-100] [--center 0-100] [--ear -20..20] [--cue 0-100] [--size -20..20] [--yaw -40..40] [--ir] [--stage …] [cover title artist album]
 static void preview(int argc,char **argv){
     int k=3;
     bool frames=k<argc && !strcmp(argv[k],"--frames"); // also save out.png.N every 80 ms
@@ -332,6 +332,17 @@ static void preview(int argc,char **argv){
         }
         ++k;
     }
+    // --stage WxH@scale from to effect seconds: one moment of the full screen view, layouts 0-2,
+    // effect 0 symbols, 1 outline, 2 Reduce Motion. --stage live N seconds: the real thing on screen N, with timings.
+    int moment[3]={};double width=0,height=0,scale=1,seconds=0;
+    int screen=0;
+    bool live=k+3<argc && !strcmp(argv[k],"--stage") && !strcmp(argv[k+1],"live");
+    if(live){screen=std::clamp(atoi(argv[k+2]),0,(int)NSScreen.screens.count-1);seconds=atof(argv[k+3]);k+=4;}
+    else if(k+5<argc && !strcmp(argv[k],"--stage")){
+        sscanf(argv[k+1],"%lfx%lf@%lf",&width,&height,&scale);
+        for(int j=0;j<3;j++)moment[j]=std::clamp(atoi(argv[k+2+j]),0,2);
+        seconds=atof(argv[k+5]);k+=6;
+    }
     route=@"Offline test";notice=@"Synthetic signal    44.1 kHz    /    512 frames";
     scope.reset(44100);
     Waves *v=controls.view;
@@ -351,8 +362,14 @@ static void preview(int argc,char **argv){
         [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
         [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:dest atomically:YES];
     };
-    for(double begin=NSProcessInfo.processInfo.systemUptime;NSProcessInfo.processInfo.systemUptime-begin<2.5 && !done;){
-        for(int end=sample?sample+1470:44100;sample<end;sample++){
+    if(live){
+        [controls.window setFrameOrigin:NSScreen.screens[screen].visibleFrame.origin];[controls.window orderFront:nil];
+        [controls full:nil];v.stage.hold=5;}
+    std::vector<double> gaps,busy,gpu;
+    double shown=0,since=0;int counted=0;
+    for(double begin=NSProcessInfo.processInfo.systemUptime;NSProcessInfo.processInfo.systemUptime-begin<(live?seconds:2.5) && !done;){
+        int end=sample?live?(int)((NSProcessInfo.processInfo.systemUptime-begin+1)*44100):sample+1470:44100;
+        for(;sample<end;sample++){
             float t=sample/44100.f;
             // 120 BPM kick, off-beat noise burst and two slowly modulated tones.
             float beat=fmodf(t,.5f),hat=fmodf(t+.25f,.5f);
@@ -364,7 +381,35 @@ static void preview(int argc,char **argv){
         }
         [controls pump];
         double at=NSProcessInfo.processInfo.systemUptime-begin;
+        if(live && at>2 && v.stage){double t=NSProcessInfo.processInfo.systemUptime;if(shown)gaps.push_back(t-shown);else{since=t;counted=v.stage.frames;}
+            shown=t;busy.push_back(v.stage.busy);gpu.push_back(v.stage.gpu);}
         if(frames && at>1.9+.08*shot)save([NSString stringWithFormat:@"%s.%d.png",argv[2],shot++]);
+    }
+    if(live){
+        std::sort(gaps.begin(),gaps.end());std::sort(busy.begin(),busy.end());std::sort(gpu.begin(),gpu.end());
+        BOOL full=controls.theater.styleMask&NSWindowStyleMaskFullScreen;
+        if(!gaps.empty())printf("full=%d view=%.0fx%.0f@%.0f ticks=%zu gap ms median=%.1f p95=%.1f max=%.1f, prepare ms median=%.2f p95=%.2f max=%.2f, GPU ms median=%.2f p95=%.2f, %.1f fps\n",full,
+            v.stage.bounds.size.width,v.stage.bounds.size.height,v.stage.window.backingScaleFactor,gaps.size(),gaps[gaps.size()/2]*1000,gaps[gaps.size()*95/100]*1000,gaps.back()*1000,
+            busy[busy.size()/2]*1000,busy[busy.size()*95/100]*1000,busy.back()*1000,gpu[gpu.size()/2]*1000,gpu[gpu.size()*95/100]*1000,(v.stage.frames-counted)/(shown-since));
+        auto wait=[&](double s){for(double t=NSProcessInfo.processInfo.systemUptime;NSProcessInfo.processInfo.systemUptime-t<s;)[controls pump];};
+        for(int turn=0;turn<2;turn++){ // leave with Esc, twice
+            if(turn){[controls full:nil];wait(2.5);}
+            BOOL hidden=!controls.window.visible;
+            NSEvent *esc=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:controls.theater.windowNumber
+                context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53];
+            [NSApp postEvent:esc atStart:NO];wait(2.5);
+            printf("window hidden=%d, after Esc closed=%d window back=%d\n",hidden,controls.theater==nil,controls.window.visible);
+        }
+        return;
+    }
+    if(width>0){
+        Stage *stage=[[Stage alloc] initWithFrame:NSMakeRect(0,0,width/scale,height/scale)];
+        stage.force=std::min(moment[2],1);
+        Feed f=[v feed:NSProcessInfo.processInfo.systemUptime];
+        f.reduced=moment[2]==2;
+        [stage test:f from:moment[0] to:moment[1] at:seconds];
+        [[[stage picture:f scale:scale] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(argv[2]) atomically:YES];
+        return;
     }
     save(@(argv[2]));
 }

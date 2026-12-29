@@ -5,8 +5,8 @@
 <key>CFBundleName</key><string>Auralis</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDisplayName</key><string>Auralis</string>
-<key>CFBundleShortVersionString</key><string>0.16.0</string>
-<key>CFBundleVersion</key><string>23</string>
+<key>CFBundleShortVersionString</key><string>0.17.0</string>
+<key>CFBundleVersion</key><string>24</string>
 <key>CFBundleIconFile</key><string>Auralis.icns</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.2</string>

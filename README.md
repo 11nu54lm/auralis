@@ -27,8 +27,19 @@
 | **Source and output** | Shows the stream's format (Hi-Res Lossless, AAC, …) and how your headphones are connected |
 | **Menu bar** | Moves with the left and right channels and shows the title of the current song |
 | **Artwork colors** | The background is drawn from the current album cover |
+| **Visualizer** | Fills the screen with the cover, song title and a waveform that follows the music |
 
 There is also a one-page [feature overview](intro/auralis-intro.png).
+
+### Visualizer
+
+<p align="center">
+  <img src="docs/images/visualizer.jpg" alt="The three visualizer layouts: cover in the middle, cover at the edge, and large title" width="760">
+</p>
+
+Three layouts take turns every 45 seconds. The text appears either as symbols that turn into letters or as outlines that fill in, picked at random. Colors come from the album cover.
+
+Press **⌃⌘F**, click the arrows next to the connect button, or choose *Full Screen Visualizer* in the menu bar. **Esc** closes it.
 
 ## Requirements
 

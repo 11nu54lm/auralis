@@ -122,8 +122,9 @@ static NSString *levelText(double v){return v>1e-6?[NSString stringWithFormat:@"
 
 #include "Space.h"
 
-constexpr int pulses=32; // beat history, 20 ms per slot
+constexpr int pulses=96; // beat history, 20 ms per slot, enough for the width of the full screen view
 constexpr int statusBars=5; // menu bar glyph
+#include "Stage.h"
 constexpr double L=37,R=393,inset=65; // page margins, row indent
 @interface Waves : NSView {
     std::vector<Extrema> live,curves[4];
@@ -152,7 +153,10 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 @property(nonatomic,strong) NSArray<NSView*> *settings; // on the detail panel, right of the player
 @property(nonatomic,readonly) HeadTracker *tracker;
 @property(nonatomic,readonly) NameFinder *finder;
+@property(nonatomic,strong) Stage *stage; // full screen view, set while it is open
 -(void)tick;
+-(void)coast;
+-(Feed)feed:(double)now;
 -(void)zoom:(NSSegmentedControl*)sender;
 -(void)page:(id)sender;
 -(void)layoutPage;
@@ -216,6 +220,23 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     return self;
 }
 -(void)recenter:(id)sender{[tracker recenter];}
+// While the full screen view is open this view only does the analysis. Drawing its ribbons
+// on the CPU as well would hold the full screen view back to a few frames per second.
+-(void)setNeedsDisplay:(BOOL)flag{if(!flag || !self.stage)[super setNeedsDisplay:flag];}
+-(void)setNeedsDisplayInRect:(NSRect)r{if(!self.stage)[super setNeedsDisplayInRect:r];}
+-(Feed)feed:(double)now{
+    BOOL has=song.title.length>0;
+    NSArray<NSString*> *names=finder.names;
+    NSArray *words=!has?@[@"Auralis",demo?@"Offline test":(song.reason?:@"Loading track info…"),@""]:
+        names?@[names[0],names[1],names[2]]:@[song.title,song.artist?:@"",song.album?:@""];
+    double ahead=reduced?0:std::clamp(now-lastWeave,0.,.1)*(.45+1.5*level+5.5*kick);
+    return {now,kick,air,level,phase+ahead,reduced?ambience.to:ambience.current(now),envelope,pulse,cover,words,reduced,(BOOL)(has && song.playing)};
+}
+// The frame between two ticks, for smooth motion on the full screen.
+-(void)coast{
+    if(self.stage && (self.stage.window.occlusionState&NSWindowOcclusionStateVisible))
+        [self.stage frame:[self feed:NSProcessInfo.processInfo.systemUptime]];
+}
 -(void)layoutPage{
     for(NSView *v in self.settings)v.hidden=!detail;
     scene.hidden=!detail || charts;
@@ -403,7 +424,8 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
         std::rotate(live.begin(),live.begin()+count%live.size(),live.end());
         lastSignal=now;
     }
-    BOOL visible=demo || (self.window.occlusionState&NSWindowOcclusionStateVisible);
+    BOOL staged=self.stage && (self.stage.window.occlusionState&NSWindowOcclusionStateVisible);
+    BOOL visible=demo || staged || (self.window.occlusionState&NSWindowOcclusionStateVisible);
     BOOL reduce=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     if(reduce!=reduced){reduced=reduce;ambience.last=-5;}
     [self listen:now visible:visible];
@@ -414,6 +436,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     [self refreshIR];
     if(ambience.update(now,reduce))self.needsDisplay=YES;
     [self weave:now fresh:count];
+    if(staged)[self.stage frame:[self feed:now]];
     if((!connected && !demo) || now-lastSignal>.25){
         if(still && !count)return;
         still=true;
@@ -666,13 +689,37 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
     }
     return cut;
 }
-@interface Monitor : NSObject <NSApplicationDelegate> {
+// Hosts the full screen view. Esc and ⌃⌘F leave it.
+@interface StageWindow : NSWindow
+@end
+@implementation StageWindow
+-(BOOL)canBecomeKeyWindow{return YES;}
+-(BOOL)canBecomeMainWindow{return YES;}
+-(void)cancelOperation:(id)sender{if(self.styleMask&NSWindowStyleMaskFullScreen)[self toggleFullScreen:nil];}
+-(void)keyDown:(NSEvent*)event{
+    if(event.keyCode==53)[self cancelOperation:nil];
+    else [super keyDown:event];
+}
+-(BOOL)performKeyEquivalent:(NSEvent*)event{
+    auto mods=event.modifierFlags&NSEventModifierFlagDeviceIndependentFlagsMask;
+    if((mods&(NSEventModifierFlagCommand|NSEventModifierFlagControl))==(NSEventModifierFlagCommand|NSEventModifierFlagControl) &&
+       [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"f"]){[self cancelOperation:nil];return YES;}
+    return [super performKeyEquivalent:event];
+}
+@end
+@interface Monitor : NSObject <NSApplicationDelegate,NSWindowDelegate> {
+    NSPoint pointer;
+    double pointed; // when the pointer last moved
+    id awake;       // keeps the display on
+    double due;     // next frame of the full screen view
+    BOOL waiting;   // the window was open and comes back afterwards
     std::array<int,statusBars> drawn;
     double refreshed;
     NSString *shownTip;
 }
 @property(nonatomic,strong) NSStatusItem *item;
 @property(nonatomic,strong) NSWindow *window;
+@property(nonatomic,strong) StageWindow *theater;
 @property(nonatomic,strong) Waves *view;
 @property(nonatomic,strong) NSPopUpButton *profiles,*panelProfiles; // same choice, player and panel
 @property(nonatomic,strong) NSSegmentedControl *gain;
@@ -685,8 +732,65 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
 static Monitor *controls;
 @implementation Monitor
 -(void)show:(id)sender {
+    if(self.theater){waiting=YES;[self.theater cancelOperation:nil];return;} // comes back once it has closed
     [NSApp activateIgnoringOtherApps:YES];
     [self.window makeKeyAndOrderFront:nil];
+}
+-(void)full:(id)sender{
+    if(self.theater){[self.theater cancelOperation:nil];return;}
+    NSScreen *screen=(self.window.visible?self.window.screen:nil)?:NSScreen.mainScreen;
+    Stage *stage=[[Stage alloc] initWithFrame:NSMakeRect(0,0,screen.frame.size.width,screen.frame.size.height)];
+    if(!stage){NSBeep();return;}
+    self.theater=[[StageWindow alloc] initWithContentRect:screen.frame
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable|NSWindowStyleMaskClosable|NSWindowStyleMaskFullSizeContentView
+        backing:NSBackingStoreBuffered defer:NO];
+    self.theater.title=@"Auralis";
+    self.theater.titleVisibility=NSWindowTitleHidden;
+    self.theater.titlebarAppearsTransparent=YES;
+    self.theater.releasedWhenClosed=NO;
+    self.theater.appearance=self.window.appearance;
+    self.theater.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
+    self.theater.delegate=self;
+    self.theater.contentView=stage;
+    [self.theater setFrame:screen.frame display:NO];
+    self.view.stage=stage;
+    waiting=self.window.visible;
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.theater makeKeyAndOrderFront:nil];
+    [self.theater makeFirstResponder:stage];
+    [self.theater toggleFullScreen:nil];
+}
+-(void)leave{
+    if(!self.theater)return;
+    self.view.stage=nil;
+    self.theater.delegate=nil;
+    [self.theater orderOut:nil];
+    self.theater=nil;
+    [self keepAwake:NO];
+    self.view.needsDisplay=YES;
+    if(waiting)[self show:nil];
+}
+-(void)windowDidEnterFullScreen:(NSNotification*)note{
+    [self.window orderOut:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.theater makeKeyAndOrderFront:nil]; // so that Esc arrives here
+    [self.theater makeFirstResponder:self.theater.contentView];
+}
+-(void)windowDidExitFullScreen:(NSNotification*)note{[self leave];}
+-(void)windowDidFailToEnterFullScreen:(NSWindow*)window{[self leave];}
+-(void)windowWillClose:(NSNotification*)note{[self leave];}
+-(void)keepAwake:(BOOL)on{
+    if(on==(awake!=nil))return;
+    if(on)awake=[NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleDisplaySleepDisabled|NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Full screen view"];
+    else{[NSProcessInfo.processInfo endActivity:awake];awake=nil;}
+}
+-(void)attend{ // while the full screen view is open
+    if(!self.theater)return;
+    double now=NSProcessInfo.processInfo.systemUptime;
+    NSPoint p=NSEvent.mouseLocation;
+    if(!NSEqualPoints(p,pointer)){pointer=p;pointed=now;}
+    else if(pointed>0 && now-pointed>2 && self.theater.keyWindow && NSPointInRect(p,self.theater.frame)){[NSCursor setHiddenUntilMouseMoves:YES];pointed=0;}
+    [self keepAwake:(self.theater.occlusionState&NSWindowOcclusionStateVisible) && [self.view feed:now].playing];
 }
 -(BOOL)applicationShouldHandleReopen:(NSApplication*)app hasVisibleWindows:(BOOL)visible{
     [self show:nil];return YES;
@@ -779,6 +883,8 @@ static Monitor *controls;
     self.item.button.accessibilityLabel=@"Auralis";
     NSMenu *menu=[NSMenu new];
     [menu addItemWithTitle:@"Show Window" action:@selector(show:) keyEquivalent:@""].target=self;
+    NSMenuItem *wide=[menu addItemWithTitle:@"Full Screen Visualizer" action:@selector(full:) keyEquivalent:@"f"];
+    wide.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagControl;wide.target=self;
     [menu addItem:NSMenuItem.separatorItem];
     NSArray *names=@[@"Bypass",@"8030A (No EQ)",@"A   XM6 Reference",@"B   Warmer Bass, Softer Treble",
                      @"C   More Reflections (from B)",@"D   Extended Bass (from B)",@"E   Centered & Clearer (from D)"];
@@ -816,6 +922,14 @@ static Monitor *controls;
     self.connect=[NSButton buttonWithTitle:@"Connect to Music" target:self action:@selector(toggle:)];
     self.connect.frame=NSMakeRect(R-118,38,118,28);
     self.connect.bordered=NO;self.connect.font=face(13);self.connect.contentTintColor=NSColor.whiteColor;
+    NSButton *expand=[NSButton buttonWithTitle:@"" target:self action:@selector(full:)];
+    expand.image=[[NSImage imageWithSystemSymbolName:@"arrow.up.left.and.arrow.down.right" accessibilityDescription:@"Full Screen Visualizer"]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium]];
+    expand.frame=NSMakeRect(R-118-38,38,28,28);expand.imagePosition=NSImageOnly;
+    expand.bordered=NO;expand.contentTintColor=NSColor.whiteColor;
+    expand.toolTip=@"Full Screen Visualizer (⌃⌘F)";[expand setAccessibilityLabel:@"Full Screen Visualizer"];
+    expand.keyEquivalent=@"f";expand.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagControl;
+    [self.view addSubview:expand];
     NSSegmentedControl *zoom=[NSSegmentedControl segmentedControlWithLabels:@[@"Room 3D",@"20 ms",@"100 ms",@"Full"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self.view action:@selector(zoom:)];
     zoom.frame=NSMakeRect(L,526,R-L,30);zoom.selectedSegment=0;
     [zoom setAccessibilityLabel:@"Room view or impulse response range"];
@@ -901,8 +1015,16 @@ static Monitor *controls;
     b.title=song?[@" " stringByAppendingString:fitted(song[0],b.font,150)]:@"";
     b.imagePosition=song?NSImageLeading:NSImageOnly;
 }
--(void)pump{
+-(void)pump{@autoreleasepool{
     NSDate *until=[NSDate dateWithTimeIntervalSinceNow:1./30];
+    BOOL halfway=self.theater!=nil;
+    // Fixed deadlines at 60 fps, so the time spent drawing does not add up.
+    auto next=[&]{
+        double now=NSProcessInfo.processInfo.systemUptime;
+        due=std::max(due+1./60,now-1./60);
+        return [NSDate dateWithTimeIntervalSinceNow:std::max(.001,due-now)];
+    };
+    if(halfway)until=next();
     while(!done && until.timeIntervalSinceNow>0){
         NSEvent *event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
         if(event){
@@ -910,7 +1032,12 @@ static Monitor *controls;
                [event.charactersIgnoringModifiers isEqualToString:@"q"]){done=1;break;}
             [NSApp sendEvent:event];
         }
+        if(halfway && until.timeIntervalSinceNow<=0){ // one extra frame between two ticks
+            halfway=NO;[self.view coast];
+            until=next();
+        }
     }
+    [self attend];
     [self.view tick];[self updateStatus];[NSApp updateWindows];
-}
+}}
 @end
