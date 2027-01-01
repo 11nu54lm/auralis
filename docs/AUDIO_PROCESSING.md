@@ -37,6 +37,28 @@ flowchart LR
 
 Transitions use the smoothstep function $`\sigma(u) = 3u^2 - 2u^3`$ or the raised cosine $`r(u) = (1 - \cos \pi u)/2`$ , with $`u`$ limited to the range 0 to 1.
 
+### Corrections at a glance
+
+Besides the filters that a setting selects, several fixed corrections are built into the banks. The sections below give the details.
+
+| Correction | Applied to | Amount | Active |
+|---|---|---|---|
+| Head orientation | Left/right pair | Measurement 2° off nominal front | Always |
+| Time alignment | Center response | 46 µs earlier | Always |
+| Interaural level matching | Pair and center | Up to ±3 dB, −2.0 to +2.0 dB in practice | Always |
+| Early-reflection gain | Measured reflections | +3 dB, 13 to 50 ms | Always |
+| Bandwidth extrapolation | Direct sound above 20.5 kHz | Level of 18 to 20.5 kHz | 88.2 kHz and above |
+| Playback gain $`T`$ | All banks | +3.7 dB | Spatial Mapping on |
+| Wall balance | Modeled early reflections | −0.65 dB left, +0.65 dB right | Room Reflections above 0 % |
+| Path balance | Modeled reverberation | −0.5 to +0.3 dB | Room Reflections above 0 % |
+| Wall absorption | Measured and modeled reflections | 2 dB per wall reflection at high frequencies | Soft |
+| Ear correction | Direct sound | Up to ±8 dB | 6 kHz Dip, 6 kHz Lift |
+| Placement EQ | Output | Up to +6.8 dB at low frequencies, plus +2.5 dB at 124 Hz for Near Corner | Near Wall, Near Corner |
+| Low-frequency sum signal | Output, below about 47 Hz | −23 dB peak per channel | Near Corner |
+| Headphone EQ | Output | −7.4 to +3.4 dB | WH-1000XM6 |
+| Loudness matching | Output | Up to ±12 dB | Spatial Mapping on |
+| Peak control | Output | Peaks held at −0.3 dBFS | Spatial Mapping on |
+
 ## Linear signal model
 
 The engine extracts a center signal $`S`$ and subtracts it from both channels:
@@ -82,15 +104,37 @@ where $`m`$ is the block, $`k`$ the frequency bin and $`p`$ the partition. Head-
 
 The BRIRs were measured with a KEMAR head-and-torso simulator and Genelec 8030A loudspeakers at 0° and ±30°, at a distance of 2 m. They are one second long. [pair.py](../pair.py) and [center.py](../center.py) process them as follows.
 
-- **Interaural alignment.** The pair uses the measurement taken 2° off the nominal front, where the interaural time differences (ITDs) of the two loudspeakers match. The center response is time-shifted to align its high-frequency arrival with the phantom center.
-- **Level matching.** Mirrored paths (LL/RR and LR/RL) each receive half of their direct-sound level difference in 1/3-octave resolution, limited to ±3 dB. The two ears of the center response are treated in the same way.
-- **Early reflections.** Measured reflections are raised by 3 dB between 13 and 50 ms. The gain fades in from 8 to 13 ms and out from 50 to 80 ms.
+**Interaural alignment.** The pair uses the measurement taken 2° off the nominal front, where the interaural time differences (ITDs) of the two loudspeakers match. The center response is advanced by 46 µs. This value maximizes its cross-correlation with the phantom center of the pair between 3 and 12 kHz, which limits comb filtering when both are mixed.
 
-At output rates of 88.2 kHz and above, the direct sound beyond the measured bandwidth is extrapolated from its level, arrival time and phase near 20 kHz.
+**Level matching.** Left and right paths of the measurement differ slightly in level. For two mirrored paths $`a`$ and $`b`$ with 1/3-octave direct-sound levels $`L_a`$ and $`L_b`$ , each path takes half of the difference:
+
+```math
+E_a(f) = -d(f), \quad E_b(f) = +d(f), \qquad
+d(f) = V(f)\, \mathrm{clip}\!\left( \frac{L_a(f) - L_b(f)}{2},\ \pm 3\ \mathrm{dB} \right)
+```
+
+The pairs are LL/RR and LR/RL for the loudspeaker pair and left/right ear for the center. $`V(f)`$ rises from 300 to 800 Hz and falls from 12 to 17 kHz. $`d`$ ranges from −0.6 to +1.5 dB for LL/RR, −2.0 to +0.4 dB for LR/RL and −0.5 to +2.0 dB for the center. The corrections are 90 ms minimum-phase FIRs and act on the whole response.
+
+**Early reflections.** The measured reflections are raised by 3 dB relative to the direct sound:
+
+```math
+p'(t) = p(t) \cdot 10^{G_r(t)/20}, \qquad
+G_r(t) = 3\ \mathrm{dB} \cdot \sigma\!\left( \frac{t - 8\ \mathrm{ms}}{5\ \mathrm{ms}} \right) \left[ 1 - \sigma\!\left( \frac{t - 50\ \mathrm{ms}}{30\ \mathrm{ms}} \right) \right]
+```
+
+**Playback gain.** One scalar normalizes the mean binaural power of the unprocessed pair for uncorrelated pink-noise inputs from 80 Hz to 15 kHz:
+
+```math
+T = \left[ \frac{\sum_f f^{-1}\, \frac{1}{2} \sum_{i,e} |P_{ie}^{\mathrm{raw}}(f)|^2}{\sum_f f^{-1}} \right]^{-1/2} = 1.539 \quad (+3.7\ \mathrm{dB})
+```
+
+**Sample rates.** Banks above 44.1 kHz are converted with Kaiser-windowed polyphase filters. The measurement ends near 22 kHz. At 88.2 kHz and above, the direct sound is therefore extrapolated with a crossfade from 20.5 to 21.5 kHz. Each path keeps its mean level from 18 to 20.5 kHz and its group delay from 15 to 20.5 kHz. The extrapolation is a prediction and does not extend the reflections.
 
 ### Head tracking
 
-With Lock Speakers in Place on, yaw is limited to ±40°, smoothed with a 30 ms time constant and quantized to the 1° measurement grid. The loudspeaker responses change only in their early part:
+With Lock Speakers in Place on, [Head.h](../Head.h) estimates yaw from the camera. Zero yaw is the mean of the first 20 detections. It follows slow posture changes within ±15° with a 45 s time constant. A One Euro filter (minimum cutoff 0.7 Hz, speed coefficient 0.12, derivative cutoff 1 Hz) reduces jitter. If the face is lost for more than 0.6 s, yaw decays to zero with a 0.5 s time constant.
+
+The audio engine limits yaw to ±40°, smooths it with a 30 ms time constant and rounds it to the 1° measurement grid. The angle in use changes only when the smoothed yaw differs from it by more than 0.6°. The loudspeaker responses change only in their early part:
 
 ```math
 \Delta p_{ie}^{\theta}(t) = \left[ p_{ie}^{\theta}(t) - p_{ie}^{0}(t) \right] \left[ 1 - \sigma\!\left( \frac{t - 35\ \mathrm{ms}}{10\ \mathrm{ms}} \right) \right]
@@ -176,15 +220,29 @@ Early reflections come from the image-source method up to fourth order, with exc
 A = \frac{r_0}{r}\, \beta_x^{|n_x|} \beta_y^{|n_y|} \beta_z^{|n_z|} \left( 1 + \left( \frac{f}{7\ \mathrm{kHz}} \right)^{2} \right)^{-(|n_x|+|n_y|+|n_z|)/2}
 ```
 
-with $`r_0 = 2`$ m, $`c_0 = 343`$ m/s and reflection coefficients $`\beta = (0.80, 0.74, 0.62)`$ . Gains fade to zero between 26 and 36 ms of delay. Each image is rendered with the measured direct sound from its azimuth.
+with $`r_0 = 2`$ m, $`c_0 = 343`$ m/s and reflection coefficients $`\beta = (0.80, 0.74, 0.62)`$ . Gains fade to zero between 26 and 36 ms of delay. Each image is rendered with the measured direct sound from its azimuth. Images above or below the horizontal plane use the horizontal direction with the same lateral angle.
 
-The late reverberation is band-filtered noise with reverberation times from 0.45 s at low frequencies to 0.18 s above 11 kHz. Its target interaural coherence is that of a diffuse field at two points $`d = 17`$ cm apart, with negative values set to zero:
+**Wall balance.** The listener is closer to the left wall than to the right wall. Without correction, a mono input gives 0.9 dB more early-reflection energy at the left ear (200 Hz to 8 kHz). Images on the left are therefore lowered and images on the right raised by the same amount, which makes the energies equal:
+
+```math
+A' = A \cdot 10^{\,s\,b/20}, \qquad s = \begin{cases} -1 & \text{left} \\ +1 & \text{right} \end{cases}, \qquad b = 0.65\ \mathrm{dB}
+```
+
+The late reverberation is band-filtered noise with these reverberation times:
+
+| Band (Hz) | 90–180 | 180–355 | 355–710 | 710–1400 | 1400–2800 | 2800–5600 | 5600–11000 | 11000–18000 |
+|---|---|---|---|---|---|---|---|---|
+| RT60 (s) | 0.45 | 0.45 | 0.42 | 0.40 | 0.36 | 0.31 | 0.25 | 0.18 |
+
+It fades in from 16 to 38 ms and is shaped by the power average of the measured direct sound over all azimuths and both ears. Its target interaural coherence is that of a diffuse field at two points $`d = 17`$ cm apart, with negative values set to zero:
 
 ```math
 \gamma(f) = \max\!\left( 0,\ \frac{\sin(2\pi f d / c_0)}{2\pi f d / c_0} \right)
 ```
 
-At $`\rho = 1`$ , the ratio of direct to modeled room energy is 4 dB from 200 Hz to 8 kHz. A second-order Butterworth high-pass at 130 Hz removes the bass.
+**Path balance.** The four noise tails are scaled to equal energy. The gains are −0.5 dB (LL), +0.3 dB (LR), +0.3 dB (RL) and 0.0 dB (RR). The total late energy is set to 0.9 times the total early energy.
+
+**Level.** At $`\rho = 1`$ with Hard walls, the ratio of measured direct energy to modeled room energy is 4 dB from 200 Hz to 8 kHz. A second-order Butterworth high-pass at 130 Hz then removes the bass. The response fades out between 0.47 and 0.55 s.
 
 **Wall Surface** set to Soft adds frequency-dependent absorption. The additional attenuation after $`n`$ wall reflections is
 
@@ -192,7 +250,13 @@ At $`\rho = 1`$ , the ratio of direct to modeled room energy is 4 dB from 200 Hz
 A_{\mathrm{soft}}(f,n) = 2n\, \frac{f^2}{f^2 + (1\ \mathrm{kHz})^2}\ \ \mathrm{dB}
 ```
 
-It applies to the modeled and the measured reflections. The direct sound is unchanged. Code: [surface.py](../surface.py).
+In the modeled early reflections, $`n`$ is the number of wall reflections of each image. Floor and ceiling do not count. In the measured response, $`n`$ is estimated from time:
+
+```math
+n(t) = \mathrm{clip}\!\left( 1 + \nu\, \frac{t - 13\ \mathrm{ms}}{t_r},\ 1,\ 16 \right) \sigma\!\left( \frac{t - 8\ \mathrm{ms}}{5\ \mathrm{ms}} \right), \qquad t_r = \frac{4V}{S_r\, c_0} = 7.45\ \mathrm{ms}
+```
+
+$`t_r`$ is the mean time between reflections for room volume $`V`$ and surface area $`S_r`$ , and $`\nu = 0.49`$ is the share of the surface taken by the four walls. Zero-phase filters for integer $`n`$ are interpolated over time. The modeled reverberation decays faster by the same rate in each band. The direct sound is unchanged, and the level is not compensated in the bank. Code: [surface.py](../surface.py).
 
 ## Output EQ
 
@@ -209,9 +273,15 @@ Q_{\mathrm{dB}}(f) = E(f) - \max\!\left( 0,\ \max_f E(f) - 3.99\ \mathrm{dB} \ri
 E_{\mathrm{pl}}(f) = \frac{6.8\ \mathrm{dB}}{1 + (f / 178\ \mathrm{Hz})^3}\; \sigma\!\left( \frac{f - 24\ \mathrm{Hz}}{31\ \mathrm{Hz}} \right)
 ```
 
-**Near Corner** adds a +2.5 dB peaking filter at 124 Hz (Q = 0.83) and the low-frequency sum signal $`U`$ . Code: [placement.py](../placement.py).
+**Near Corner** adds a +2.5 dB peaking filter at 124 Hz (Q = 0.83) to this curve. It also adds the low-frequency sum signal
 
-**WH-1000XM6** is a regularized inverse of the smoothed headphone response $`M(f)`$ in dB, normalized to 0 dB at 1 kHz:
+```math
+U(f) = -0.0775\; H_{\mathrm{HP},2}(f;\, 23\ \mathrm{Hz})\; H_{\mathrm{LP},6}(f;\, 47\ \mathrm{Hz})\; e^{-j 2\pi f \cdot 6.08\ \mathrm{ms}}
+```
+
+with Butterworth filters of second and sixth order. Polarity and delay are chosen so that it adds to the measured center response. $`U`$ enters before the output EQ and is identical at both ears. Code: [placement.py](../placement.py).
+
+**WH-1000XM6** is a regularized inverse of the headphone response. The response is the mean of the left and right measurements with noise canceling on, normalized to 0 dB at 1 kHz. Gaussian smoothing with a full width at half maximum of 1/3 octave below 4 kHz, widening to 2/3 octave at 7 kHz, gives $`M(f)`$ in dB:
 
 ```math
 a(f) = 10^{(M(f) - 4)/20}, \qquad
@@ -243,9 +313,26 @@ The stage after the EQ is signal-dependent and not included in the figures. [Lev
 G = \sqrt{\overline{E}_{\mathrm{in}} / \overline{E}_{\mathrm{out}}}
 ```
 
-$`\Delta t`$ is the block duration. $`G`$ is limited to ±12 dB, smoothed with a 0.65 s time constant and applied equally to both ears. A change of settings also applies an expected gain in advance, so the level does not wait for the average.
+$`\Delta t`$ is the block duration. $`G`$ is limited to ±12 dB, smoothed with a 0.65 s time constant and applied equally to both ears. The averages are held during very quiet blocks and crossfades, and $`G`$ is updated after 0.35 s of signal. The A-weighting filters are within 0.15 dB of the analog curve.
 
-The peak control lowers the gain within the block when the sample peak would exceed 0.965 of full scale (−0.3 dBFS). It recovers at 0.3 dB/s. This is a sample-peak limit, without true-peak oversampling.
+**Expected gain.** So that a change of settings does not wait for the average, the engine applies a gain determined in advance with pink noise:
+
+```math
+G_{\mathrm{exp}}(\rho) = \left[ 10^{-g_0/10} + \left( 10^{-g_2/10} - 10^{-g_0/10} \right) \frac{\rho^2}{4} \right]^{-1/2}
+```
+
+$`g_0`$ and $`g_2`$ are the matching gains in dB at Room Reflections 0 % and 100 %:
+
+| Headphones | Wall Surface | Free-standing | Near Wall | Near Corner |
+|---|---|---|---|---|
+| Other | Hard | −2.77 / −6.47 | −0.17 / −3.87 | +1.20 / −2.51 |
+| Other | Soft | −2.64 / −4.96 | −0.04 / −2.36 | +1.33 / −1.00 |
+| WH-1000XM6 | Hard | +0.72 / −3.45 | +0.68 / −3.50 | +2.67 / −1.53 |
+| WH-1000XM6 | Soft | +0.88 / −1.88 | +0.84 / −1.95 | +2.83 / +0.02 |
+
+Changes of $`G_{\mathrm{exp}}`$ are applied with a 25 ms time constant. Ear Profile and Center Speaker are not part of the table. The running average corrects for them.
+
+**Peak control.** The gain is lowered within the block when the sample peak would exceed 0.965 of full scale (−0.3 dBFS). It recovers at 0.3 dB/s. This is a sample-peak limit, without true-peak oversampling. A final clamp at ±1 protects the output, and non-finite input samples are replaced by zero. The app adds no further preamplifier gain.
 
 Switching Spatial Mapping, Speaker Placement, Wall Surface, Ear Profile or Headphones crossfades linearly over 80 ms. With Spatial Mapping off, the output samples equal the input after the fade.
 
