@@ -59,6 +59,12 @@ Besides the filters that a setting selects, several fixed corrections are built 
 | Loudness matching | Output | Up to ±12 dB | Spatial Mapping on |
 | Peak control | Output | Peaks held at −0.3 dBFS | Spatial Mapping on |
 
+Figure 1 shows when the time-limited corrections act. The ear correction ends at 9.1 ms and covers the direct sound. The reflection gain and the absorption start at 8 ms.
+
+![Time windows of the ear correction, reflection gain, head-yaw difference, absorption and modeled room](images/audio-time-structure.png)
+
+**Figure 1. Time structure of the corrections.** Each row is the gain of one time window. Level matching, output EQ and playback gain act on the whole response and are not shown.
+
 ## Linear signal model
 
 The engine extracts a center signal $`S`$ and subtracts it from both channels:
@@ -82,7 +88,7 @@ $`\Delta^{\theta}`$ denotes the change of a response at head yaw $`\theta`$ , $`
 Y_e = T\,Q\,B_e
 ```
 
-For a mono input $`X_L = X_R = X`$ at $`\theta = 0`$ with Near Wall, this reduces to the end-to-end transfer function plotted in Figure 3:
+For a mono input $`X_L = X_R = X`$ at $`\theta = 0`$ with Near Wall, this reduces to the end-to-end transfer function plotted in Figure 9:
 
 ```math
 H_e = T\,Q \left[ (1-c)\,(P'_{Le} + P'_{Re}) + 2c\,C'_e + \rho\,(R_{Le} + R_{Re}) \right]
@@ -115,6 +121,18 @@ d(f) = V(f)\, \mathrm{clip}\!\left( \frac{L_a(f) - L_b(f)}{2},\ \pm 3\ \mathrm{d
 
 The pairs are LL/RR and LR/RL for the loudspeaker pair and left/right ear for the center. $`V(f)`$ rises from 300 to 800 Hz and falls from 12 to 17 kHz. $`d`$ ranges from −0.6 to +1.5 dB for LL/RR, −2.0 to +0.4 dB for LR/RL and −0.5 to +2.0 dB for the center. The corrections are 90 ms minimum-phase FIRs and act on the whole response.
 
+![Level difference between mirrored paths before and after the correction](images/audio-level-matching.png)
+
+**Figure 2. Left/right level matching.** A curve at 0 dB means that both paths have the same level. The largest differences lie near 8.5 kHz. From 800 Hz to 12 kHz, the correction reduces them as follows:
+
+| Paths | Largest difference before | Largest difference after |
+|---|---|---|
+| LL and RR | 3.0 dB | 1.1 dB |
+| LR and RL | 3.9 dB | 1.1 dB |
+| Center, left and right ear | 3.9 dB | 0.9 dB |
+
+Differences below 300 Hz and above 17 kHz are not corrected.
+
 **Early reflections.** The measured reflections are raised by 3 dB relative to the direct sound:
 
 ```math
@@ -129,6 +147,8 @@ T = \left[ \frac{\sum_f f^{-1}\, \frac{1}{2} \sum_{i,e} |P_{ie}^{\mathrm{raw}}(f
 ```
 
 **Sample rates.** Banks above 44.1 kHz are converted with Kaiser-windowed polyphase filters. The measurement ends near 22 kHz. At 88.2 kHz and above, the direct sound is therefore extrapolated with a crossfade from 20.5 to 21.5 kHz. Each path keeps its mean level from 18 to 20.5 kHz and its group delay from 15 to 20.5 kHz. The extrapolation is a prediction and does not extend the reflections.
+
+**Known artifact.** The source measurement contains a steady 20 kHz tone. It carries 99.9 % of the energy of the pair response after 200 ms and is not removed. Soft attenuates it together with the reflections. Decay curves in this document are therefore limited to 200 Hz to 8 kHz.
 
 ### Head tracking
 
@@ -188,7 +208,7 @@ The factor in $`D`$ is real and zero-phase, so without the second window the cor
 
 ![Correction impulse responses of both profiles at the left and right ear](images/audio-ear-correction-ir.png)
 
-**Figure 1. Correction impulse responses** for the center loudspeaker at 0°. Amplitude is normalized to the peak of the windowed direct sound across both ears. The plot shows 4 to 9 ms. The FIRs are nonzero from 2.1 to 9.1 ms, and 99 % of their energy lies between 5.3 and 7.0 ms. The peak amplitude is 24 % for 6 kHz Dip and 32 % for 6 kHz Lift, both at the right ear.
+**Figure 3. Correction impulse responses** for the center loudspeaker at 0°. Amplitude is normalized to the peak of the windowed direct sound across both ears. The plot shows 4 to 9 ms. The FIRs are nonzero from 2.1 to 9.1 ms, and 99 % of their energy lies between 5.3 and 7.0 ms. The peak amplitude is 24 % for 6 kHz Dip and 32 % for 6 kHz Lift, both at the right ear.
 
 ### Magnitude response of the correction
 
@@ -200,7 +220,7 @@ The realized change is evaluated as a power ratio in 1/6-octave bands $`\mathcal
 
 ![Target and realized magnitude change of the direct sound at each ear](images/audio-ear-frequency-response.png)
 
-**Figure 2. Direct-sound magnitude correction** for the center loudspeaker at 0°. Dashed lines are the targets $`D`$ . Solid lines are the realized change $`\Delta L_e`$ . Windowing and band averaging smooth narrow peaks and notches.
+**Figure 4. Direct-sound magnitude correction** for the center loudspeaker at 0°. Dashed lines are the targets $`D`$ . Solid lines are the realized change $`\Delta L_e`$ . Windowing and band averaging smooth narrow peaks and notches.
 
 | Profile | Left ear | Right ear |
 |---|---|---|
@@ -208,6 +228,25 @@ The realized change is evaluated as a power ratio in 1/6-octave bands $`\mathcal
 | 6 kHz Lift | −1.9 dB at 6 kHz | +8.0 dB at 6.9 kHz |
 
 The flat section of 6 kHz Lift from 11 to 13 kHz at the right ear is the −8 dB limit of the target.
+
+### Dependence on direction
+
+The correction depends on the azimuth of each loudspeaker relative to the head. The profile names describe the center loudspeaker only. At ±30° the curves differ, as Figure 5 shows.
+
+![Magnitude change of the direct sound from the left and right loudspeaker at the near and far ear](images/audio-ear-loudspeakers.png)
+
+**Figure 5. Ear correction of the left and right loudspeaker** at 0° head yaw, in the same bands as Figure 4. The near ear is on the side of the loudspeaker. Change at 6 kHz:
+
+| Profile | Left loudspeaker, near / far ear | Right loudspeaker, near / far ear |
+|---|---|---|
+| 6 kHz Dip | −3.6 / −6.3 dB | −3.4 / −4.7 dB |
+| 6 kHz Lift | +1.3 / +4.5 dB | +1.7 / −1.4 dB |
+
+![Target correction as a function of azimuth and frequency for each profile and ear](images/audio-ear-directions.png)
+
+**Figure 6. Ear correction by direction.** A horizontal line through a panel is the target curve for one azimuth. The dashed lines are the three loudspeakers at 0° head yaw. With head tracking, a yaw of 10° to the left moves all three lines up by 10°. Targets are defined at 25 azimuths, 5° apart up to ±45°, and interpolated linearly in between.
+
+For 6 kHz Dip, the notch stays near 6 kHz while the source is in front or on the far side. It rises above 8 kHz as the source moves to the side of the ear.
 
 ## Modeled room response
 
@@ -258,6 +297,32 @@ n(t) = \mathrm{clip}\!\left( 1 + \nu\, \frac{t - 13\ \mathrm{ms}}{t_r},\ 1,\ 16 
 
 $`t_r`$ is the mean time between reflections for room volume $`V`$ and surface area $`S_r`$ , and $`\nu = 0.49`$ is the share of the surface taken by the four walls. Zero-phase filters for integer $`n`$ are interpolated over time. The modeled reverberation decays faster by the same rate in each band. The direct sound is unchanged, and the level is not compensated in the bank. Code: [surface.py](../surface.py).
 
+The reverberation time with Soft follows from the added decay rate:
+
+```math
+\mathrm{RT}_{\mathrm{soft}}(f) = \frac{60\ \mathrm{dB}}{60\ \mathrm{dB} / \mathrm{RT}_{\mathrm{hard}}(f) + \nu\, A_{\mathrm{soft}}(f,1) / t_r}
+```
+
+![Early reflections, energy decay, reverberation time and absorption of the modeled room](images/audio-room.png)
+
+**Figure 7. Modeled room.**
+
+- **Early reflections.** The first reflections arrive 3.3 ms (floor) and 3.7 ms (ceiling) after the direct sound, at about −13 dB for $`\rho = 1`$ . The level scales with $`\rho`$ . At the default of 30 %, it is 4.4 dB lower.
+- **Energy decay.** Backward integration of the complete response including the measured reflections, with the other settings at their defaults:
+
+```math
+\mathrm{EDC}(t) = 10 \log_{10} \frac{\int_t^{\infty} h^2(\tau)\, d\tau}{\int_0^{\infty} h^2(\tau)\, d\tau}
+```
+
+| Wall Surface, Room Reflections | 50 ms | 100 ms | 200 ms |
+|---|---|---|---|
+| Hard, 30 % | −15.7 dB | −25.3 dB | −43.5 dB |
+| Soft, 30 % | −22.5 dB | −35.1 dB | −53.5 dB |
+| Soft, 0 % | −34.1 dB | −56.1 dB | −78.5 dB |
+
+- **Reverberation time.** Design values of the late reverberation at the center of each band. Soft shortens it mainly above 500 Hz.
+- **Additional absorption.** $`A_{\mathrm{soft}}`$ for one, two and four wall reflections.
+
 ## Output EQ
 
 One filter $`Q`$ serves both ears, so it does not change interaural differences. Its magnitude in dB is the sum of a placement curve and a headphone correction:
@@ -281,6 +346,12 @@ U(f) = -0.0775\; H_{\mathrm{HP},2}(f;\, 23\ \mathrm{Hz})\; H_{\mathrm{LP},6}(f;\
 
 with Butterworth filters of second and sixth order. Polarity and delay are chosen so that it adds to the measured center response. $`U`$ enters before the output EQ and is identical at both ears. Code: [placement.py](../placement.py).
 
+![EQ curves of Near Wall and Near Corner and the resulting low-frequency responses](images/audio-placement.png)
+
+**Figure 8, left. Placement curves** $`E_{\mathrm{pl}}`$ , without the sum signal and before the peak limit. Free-standing is 0 dB.
+
+**Figure 8, right. End-to-end response below 2 kHz** for a mono input with the other settings at their defaults, normalized at 1 kHz. Below about 50 Hz the measured loudspeakers roll off steeply, and Near Corner is dominated by $`U`$ . The ripple from 60 to 500 Hz is part of the measured loudspeaker and room response and is the same for all placements.
+
 **WH-1000XM6** is a regularized inverse of the headphone response. The response is the mean of the left and right measurements with noise canceling on, normalized to 0 dB at 1 kHz. Gaussian smoothing with a full width at half maximum of 1/3 octave below 4 kHz, widening to 2/3 octave at 7 kHz, gives $`M(f)`$ in dB:
 
 ```math
@@ -292,9 +363,9 @@ The inverse is limited to the range from −10 to +4 dB before the fade. The cor
 
 ![Output EQ, end-to-end response and the change caused by each ear profile](images/audio-eq-and-output.png)
 
-**Figure 3, left. Output EQ.** EQ1 is Near Wall without headphone correction, and EQ4 adds the WH-1000XM6 correction. The peak limit lowers EQ1 by 2.6 dB, which sets its high-frequency level. EQ4 peaks at 3.7 dB and is not lowered.
+**Figure 9, left. Output EQ.** EQ1 is Near Wall without headphone correction, and EQ4 adds the WH-1000XM6 correction. The peak limit lowers EQ1 by 2.6 dB, which sets its high-frequency level. EQ4 peaks at 3.7 dB and is not lowered.
 
-**Figure 3, right. End-to-end magnitude response** for a mono input with the default settings. The level is the power average of both ears in 1/6-octave bands:
+**Figure 9, right. End-to-end magnitude response** for a mono input with the default settings. The level is the power average of both ears in 1/6-octave bands:
 
 ```math
 L(f_c) = 10 \log_{10} \left\langle \tfrac{1}{2} \left( |H_L|^2 + |H_R|^2 \right) \right\rangle_{\mathcal{B}(f_c)}
@@ -302,7 +373,7 @@ L(f_c) = 10 \log_{10} \left\langle \tfrac{1}{2} \left( |H_L|^2 + |H_R|^2 \right)
 
 It is a digital transfer function (0 dB is unity gain), not a sound pressure level. The lower panel shows the change from Measured. Below 2 kHz it is less than 0.02 dB.
 
-The ±30° pair contributes its own correction, and the modeled room response is not corrected. Together with the averaging across ears, this makes the end-to-end change smaller than in Figure 2. The notch of 6 kHz Dip is −4.1 dB at 5.9 kHz, and the peak of 6 kHz Lift is +4.7 dB at 7.4 kHz.
+The ±30° pair contributes its own correction, and the modeled room response is not corrected. Together with the averaging across ears, this makes the end-to-end change smaller than in Figure 4. The notch of 6 kHz Dip is −4.1 dB at 5.9 kHz, and the peak of 6 kHz Lift is +4.7 dB at 7.4 kHz.
 
 ## Loudness matching and peak control
 
@@ -342,9 +413,10 @@ Run `make prepare` once to build the filter banks, then:
 
 ```bash
 uv run --no-project --python 3.11 --with matplotlib --with numpy --with fonttools python docs/plot_audio_processing.py
+uv run --no-project --python 3.11 --with matplotlib --with numpy --with fonttools --with scipy --with h5py python docs/plot_audio_corrections.py
 ```
 
-The script uses Futura Condensed Medium, which is part of macOS, and prints the values quoted for Figures 1 to 3.
+The first script draws Figures 3, 4 and 9, and the second draws the others. Both use Futura Condensed Medium, which is part of macOS, and print the values quoted here.
 
 `make -j4 check` verifies the filters and the engine. [check_ears.py](../check_ears.py) compares the correction banks at all six sample rates with the design. [check_ears.cpp](../check_ears.cpp) and [check_ir.cpp](../check_ir.cpp) compare the engine's impulse response with the linear model, with a maximum sample error below 2 × 10⁻⁶.
 

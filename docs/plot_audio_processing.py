@@ -272,8 +272,9 @@ def plot_pipeline(folder, output):
         print(f"{name}: {db.min():.2f} to {db.max():.2f} dB, above 12 kHz {db[FREQUENCIES > 12000].mean():.2f} dB")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(description, *plots):
+    """Shared command line and typography. Each plot gets the bank and output folders."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--banks", type=Path, default=ROOT / "build")
     parser.add_argument("--output", type=Path, default=ROOT / "docs" / "images")
     parser.add_argument("--font", type=Path, default=FUTURA, help=f"font file that contains {FACE}")
@@ -284,12 +285,13 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         plt.rcParams.update({
             "font.family": use_font(args.font, folder),
-            "font.size": 13, "font.weight": 500, "axes.titleweight": 500, "axes.labelweight": 500, "text.color": TEXT, "axes.labelcolor": SUBTEXT, "axes.labelsize": 13,
+            "font.size": 13, "font.weight": 500, "axes.titleweight": 500, "axes.labelweight": 500,
+            "text.color": TEXT, "axes.labelcolor": SUBTEXT, "axes.labelsize": 13,
             "axes.facecolor": BACKGROUND, "xtick.color": SUBTEXT, "ytick.color": SUBTEXT, "legend.labelcolor": TEXT,
         })
-        plot_ear_filters(args.banks, args.output)
-        plot_pipeline(args.banks, args.output)
+        for plot in plots:
+            plot(args.banks, args.output)
 
 
 if __name__ == "__main__":
-    main()
+    run(__doc__, plot_ear_filters, plot_pipeline)
