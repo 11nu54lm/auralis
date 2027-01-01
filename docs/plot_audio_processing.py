@@ -148,7 +148,7 @@ def plot_ear_filters(folder, output):
 
     height = 6.5
     fig = figure(height, "Correction impulse responses",
-                 "Added to the measured response  ·  Center speaker, facing straight ahead  ·  44.1 kHz")
+                 "Additive FIR  ·  Center loudspeaker at 0°  ·  Sample rate 44.1 kHz")
     axes = fig.subplots(2, 2, sharex=True, sharey=True)
     fig.subplots_adjust(left=LEFT, right=RIGHT, bottom=1.16 / height, top=1 - 1.6 / height, wspace=.07, hspace=.34)
     for k in range(2):
@@ -163,10 +163,10 @@ def plot_ear_filters(folder, output):
             ax.yaxis.set_major_locator(MultipleLocator(20))
     axes[0, 0].set(xlim=(4, 9), ylim=(-37, 37))
     for ax in axes[1]:
-        ax.set_xlabel("Time from the start of the response (ms)")
-    fig.supylabel("Amplitude (%)", x=.022, y=.5, fontsize=13, color=SUBTEXT)
+        ax.set_xlabel("Time (ms)")
+    fig.supylabel("Normalized amplitude (%)", x=.022, y=.5, fontsize=13, color=SUBTEXT)
     finish(fig, height, output / "audio-ear-correction-ir.png",
-           "100 % is the largest sample of the measured direct sound across both ears. Measured adds nothing.")
+           "Normalized to the peak of the windowed direct sound across both ears.")
 
     table = np.loadtxt(ROOT / "EarCurves.csv", delimiter=",")
     profiles = table[:, 1:].T.reshape(2, 25, 2, -1)
@@ -176,8 +176,8 @@ def plot_ear_filters(folder, output):
     corrected_power = band_power(np.abs(np.fft.rfft(front + delta, FFT_SIZE))**2, centers)
     realized = 10 * np.log10(np.maximum(corrected_power, 1e-20) / np.maximum(original_power, 1e-20))
     height = 5.3
-    fig = figure(height, "Dip and lift around 6 kHz",
-                 "Change of the direct sound from Measured  ·  Center speaker, facing straight ahead")
+    fig = figure(height, "Direct-sound magnitude correction",
+                 "Relative to Measured  ·  Center loudspeaker at 0°")
     legend(fig, height, [(NAMES[1], DIP, "-"), (NAMES[2], LIFT, "-"), ("Target", SUBTEXT, (0, (4, 2.5)))])
     axes = fig.subplots(1, 2, sharey=True)
     fig.subplots_adjust(left=LEFT, right=RIGHT, bottom=1.16 / height, top=1 - 1.6 / height, wspace=.07)
@@ -202,9 +202,9 @@ def plot_ear_filters(folder, output):
     mark(axes[1], centers[at], realized[1, 1, at], False, -14)
     axes[0].set_ylim(-11.5, 11.5)
     axes[0].yaxis.set_major_locator(MultipleLocator(4))
-    axes[0].set_ylabel("Change (dB)")
+    axes[0].set_ylabel("Magnitude change (dB)")
     finish(fig, height, output / "audio-ear-frequency-response.png",
-           "Solid lines: realized by the exported filters, 1/6-octave averages. Shaded: 5\N{EN DASH}7.5 kHz.")
+           "Solid: realized, 1/6-octave power average. Dashed: target. Shaded: 5\N{EN DASH}7.5 kHz.")
     used = times[np.any(delta != 0, axis=(0, 1))]
     print(f"Center delta support: {used[0]:.2f} to {used[-1]:.2f} ms")
     energy = np.cumsum(np.sum(delta**2, axis=(0, 1)))
@@ -231,14 +231,14 @@ def plot_pipeline(folder, output):
 
     ticks, limits = [50, 100, 200, 500, 1000, 2000, 5000, 10000], (30, 19000)
     height = 6.5
-    fig = figure(height, "Equalizer and complete response",
+    fig = figure(height, "Output EQ and end-to-end response",
                  "Default settings: Near Wall, Soft, Center Speaker 70 %, Room Reflections 30 %, WH-1000XM6")
     grid = fig.add_gridspec(2, 2, left=LEFT, right=RIGHT, bottom=1.16 / height, top=1 - 1.6 / height,
                             wspace=.16, hspace=.42)
     filters = fig.add_subplot(grid[:, 0])
     whole, change = fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, 1])
 
-    cosmetics(filters, "Output equalizer", "Gain (dB)")
+    cosmetics(filters, "Output EQ", "Magnitude (dB)")
     filters.axhline(0, color=ZERO, lw=1.2)
     for db, color, name in zip(magnitude_db(responses), (PLACEMENT, HEADPHONES),
                                ("Near Wall (EQ1)", "Near Wall + WH-1000XM6 (EQ4)")):
@@ -248,13 +248,13 @@ def plot_pipeline(folder, output):
     filters.yaxis.set_major_locator(MultipleLocator(3))
     filters.legend(loc="upper right", frameon=False, fontsize=12.5, handlelength=1.5)
 
-    cosmetics(whole, "Complete response, Measured", "Level (dB re 1)")
+    cosmetics(whole, "End-to-end response, Measured", "Magnitude (dB)")
     whole.plot(centers, levels[0], color=MEASURED, lw=2)
     frequency_axis(whole, ticks, limits, label=False)
     whole.set_ylim(-42, 12)
     whole.yaxis.set_major_locator(MultipleLocator(10))
 
-    cosmetics(change, "Ear profiles, change from Measured", "dB")
+    cosmetics(change, "Ear profiles relative to Measured", "Magnitude change (dB)")
     change.axhline(0, color=ZERO, lw=1.2)
     for k in (1, 2):
         change.plot(centers, levels[k] - levels[0], color=COLORS[k], lw=1.9, label=NAMES[k])
@@ -267,7 +267,7 @@ def plot_pipeline(folder, output):
     change.yaxis.set_major_locator(MultipleLocator(3))
     change.legend(loc="upper left", frameon=False, fontsize=12.5, handlelength=1.5)
     finish(fig, height, output / "audio-eq-and-output.png",
-           "Right: same signal on both channels, mean power of both ears, 1/6-octave averages, before level matching.")
+           "Right: mono input, power average of both ears, 1/6-octave bands, before loudness matching.")
     for name, db in zip(("EQ1", "EQ4"), magnitude_db(responses)):
         print(f"{name}: {db.min():.2f} to {db.max():.2f} dB, above 12 kHz {db[FREQUENCIES > 12000].mean():.2f} dB")
 

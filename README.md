@@ -82,7 +82,7 @@ A [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/c
 
 ### Audio processing
 
-The [technical notes (Japanese)](docs/AUDIO_PROCESSING.ja.md) explain the signal path with plots of the correction impulse responses and frequency responses.
+The [technical notes](docs/AUDIO_PROCESSING.md) give the signal model, filter design equations, correction impulse responses and magnitude responses.
 
 1. **Speakers.** Each channel is convolved with two responses, one per ear, so there are four paths in total. They were measured with a dummy head between two Genelec 8030A speakers at ±30°, 2 m away. The full one-second responses are used, which keeps the time and level differences between the ears and the sound of the measured room. The measurement taken 2° to the side is used, because sounds in the middle then reach both ears at the same time. Remaining level differences between the two speakers are evened out, and the measured reflections between 8 and 50 ms are raised by up to 3 dB.
 2. **Room and center.** Center Speaker and Room Reflections are mixed in when they are above 0 %.
