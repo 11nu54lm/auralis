@@ -37,8 +37,20 @@ struct EffectiveIR {
         }
         std::string wall=Mapping::suffix(m.surface);
         path=load(root,"Pair"+wall,hz,&trim);
+        auto correct=[&](Bank &bank,const char *name){
+            if(m.ear<=0 || m.ear>int(EarDeltas::profiles))return;
+            EarDeltas::File file(Calypso::file(root,name,hz),hz);
+            Vec time(4*file.taps);
+            file.read(time.data(),EarDeltas::index(m.ear,0),1);
+            for(int p=0;p<4;p++){
+                if(bank[p].size()<file.taps)throw std::runtime_error("ear correction too long");
+                for(unsigned j=0;j<file.taps;j++)bank[p][j]+=time[p*file.taps+j];
+            }
+        };
+        correct(path,"EarPair");
         if(m.center>0){ // (L+R)/2 moves from the pair to the front speaker
             auto front=load(root,"Center"+wall,hz);
+            correct(front,"EarCenter");
             for(int e=0;e<2;e++){
                 Vec change;
                 for(int s=0;s<2;s++){

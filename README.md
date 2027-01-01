@@ -19,6 +19,7 @@
 | Feature | What it does |
 |---|---|
 | **Spatial Mapping** | Plays the music through a measured pair of Genelec 8030A speakers in front of you. On is matched to the loudness of off, or lower when peaks would clip |
+| **Ear Profile** | Selects Original, A 027, or B 008 for the direct sound of the virtual speakers |
 | **Speaker Placement** | Free-standing, near a wall or near a corner. Walls behind the speakers strengthen the bass |
 | **Wall Surface** | Hard walls, or soft ones with absorber panels that take treble out of the reflections |
 | **Room Reflections** | Adds the wall reflections and reverberation of a modeled 5.2 × 5.25 m room |
@@ -63,6 +64,8 @@ open build/Auralis.app
 
 Start a song in Music and allow **system audio recording** when macOS asks. Auralis starts with **Spatial Mapping** off, so switch it on to hear the speakers. Your other choices are kept. Camera access is only needed for Lock Speakers in Place. macOS may ask again after each rebuild.
 
+If you update from 0.21.0 and already have the measurements and filter banks, run `make ears && make`. A fresh checkout builds the ear profiles as part of `make prepare`.
+
 > [!CAUTION]
 > Switching Spatial Mapping off, disconnecting or quitting can make the music louder. While it is on, songs whose peaks would clip play quieter than the original.
 
@@ -86,14 +89,19 @@ A [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/c
 
 The filters are computed ahead of time for 44.1, 48, 88.2, 96, 176.4 and 192 kHz, and Auralis loads the set that matches the output. Switching crossfades over 80 ms.
 
+### Ear profiles
+
+**Original** uses the measured KEMAR speaker response. **A 027** and **B 008** add different direction-dependent spectral corrections to the direct sound, derived from the CIPIC database. The new-install defaults are **A 027**, **Near Wall**, **Soft**, **Room Reflections 30%**, **Center Speaker 70%**, and standard **WH-1000XM6** compensation. Use the same passage and playback level to compare profiles. The profiles reflect measurements of other listeners, so the best fit varies.
+
 ### Settings
 
 | Setting | Values | What changes in the signal |
 |---|---|---|
-| **Speaker Placement** | Free-standing, Near Wall, **Near Corner** | Near Wall raises the bass below about 180 Hz, like a wall roughly 25 cm behind the speakers. Near Corner adds a modeled low-bass signal below about 47 Hz, made from both channels, and a broad +2.5 dB boost at 124 Hz. |
+| **Speaker Placement** | Free-standing, **Near Wall**, Near Corner | Near Wall raises the bass below about 180 Hz, like a wall roughly 25 cm behind the speakers. Near Corner adds a modeled low-bass signal below about 47 Hz, made from both channels, and a broad +2.5 dB boost at 124 Hz. |
 | **Wall Surface** | Hard, **Soft** | Soft takes up to 2 dB of treble out of the reflections with each bounce off a wall, mostly above 1 kHz. The direct sound is the same. |
-| **Room Reflections** | 0–100 % (**0**) | Adds modeled reflections up to 36 ms, then reverberation of about 0.4 s. It leaves out the bass below 130 Hz. Start near 50 %. |
-| **Center Speaker** | 0–100 % (**0**) | Moves what both channels share from the two speakers to one measured at 0°. The difference between the channels is unchanged. Start near 70 %. |
+| **Room Reflections** | 0–100% (**30%**) | Adds modeled reflections up to 36 ms, then reverberation of about 0.4 s. It leaves out the bass below 130 Hz. |
+| **Center Speaker** | 0–100% (**70%**) | Moves the shared signal from the stereo pair to the measured speaker at 0°. |
+| **Ear Profile** | Original, **A 027**, B 008 | Changes direct-sound spectra for each virtual speaker direction. |
 | **Lock Speakers in Place** | **Off**, on | Swaps the first 45 ms of the response for the one measured at your head angle, in 1° steps up to ±40°. Later reverberation stays fixed. |
 | **Headphones** | **WH-1000XM6**, Other | Other leaves out the headphone correction. |
 

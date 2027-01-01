@@ -276,7 +276,7 @@ static int attempt(int argc,char **argv){
 }
 
 // A synthetic, silent display check. No audio session is opened in this mode.
-// --preview out.png [--frames] [--detail] [--map placement 0-2,surface 0-1,headphones 0-1,room 0-100,center 0-100] [--yaw -40..40] [--ir] [--settings] [--style …] [--stage …] [cover title artist album]
+// --preview out.png [--frames] [--detail] [--map placement 0-2,surface 0-1,headphones 0-1,room 0-100,center 0-100[,ear 0-2]] [--yaw -40..40] [--ir] [--settings] [--style …] [--stage …] [cover title artist album]
 // Without --map, Spatial Mapping is off. Headphones 1 is the WH-1000XM6.
 static void preview(int argc,char **argv){
     int k=3;
@@ -285,11 +285,12 @@ static void preview(int argc,char **argv){
     bool detail=k<argc && !strcmp(argv[k],"--detail");
     if(detail)++k;
     if(k+1<argc && !strcmp(argv[k],"--map")){
-        int place=2,walls=1,phones=1;double room=0,center=0;
-        sscanf(argv[k+1],"%d,%d,%d,%lf,%lf",&place,&walls,&phones,&room,&center);
+        int place=2,walls=1,phones=1,ear=0;double room=0,center=0;
+        sscanf(argv[k+1],"%d,%d,%d,%lf,%lf,%d",&place,&walls,&phones,&room,&center,&ear);
         controls.place.selectedSegment=std::clamp(place,0,2);
         controls.walls.selectedSegment=std::clamp(walls,0,1);
         controls.phones.selectedSegment=phones?0:1;
+        controls.ears.selectedSegment=std::clamp(ear,0,2);
         controls.roomy.doubleValue=room;controls.voice.doubleValue=center;
         mapping.on=true;[controls shape:nil];k+=2;
     }

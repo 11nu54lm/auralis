@@ -302,7 +302,7 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
 -(void)refreshIR{
     int hz=connected?(int)state.rate:44100;
     auto same=[&](const Mapping &a,const Mapping &b){
-        return a.on==b.on && a.placement==b.placement && a.surface==b.surface && a.phones==b.phones && a.room==b.room && a.center==b.center;
+        return a.on==b.on && a.placement==b.placement && a.surface==b.surface && a.phones==b.phones && a.room==b.room && a.center==b.center && a.ear==b.ear;
     };
     if(!ir || int(ir->rate)!=hz || !same(irFor,mapping)){
         irFor=mapping;
@@ -631,11 +631,12 @@ constexpr double L=37,R=393,inset=65; // page margins, row indent
     auto row=[&](NSString *name,double y,BOOL used){text(name,L,y,14,tinted(warm,used?1:.55));};
     auto amount=[&](double v,double y){text(on?[NSString stringWithFormat:@"%.0f %%",v]:@"–",R,y,13,ink(on?1:.7),2);};
     row(@"Spatial Mapping",192,YES);
-    row(@"Speaker Placement",228,on);
-    row(@"Wall Surface",264,on);
-    row(@"Room Reflections",300,on);amount(mapping.room*50,300);
-    row(@"Center Speaker",336,on);amount(mapping.center*100,336);
-    row(@"Headphones",372,on);
+    row(@"Speaker Placement",224,on);
+    row(@"Wall Surface",256,on);
+    row(@"Room Reflections",288,on);amount(mapping.room*50,288);
+    row(@"Center Speaker",320,on);amount(mapping.center*100,320);
+    row(@"Headphones",352,on);
+    row(@"Ear Profile",384,on);
     text(!on?@"Needs Spatial Mapping":tracker.running?tracker.status:@"Uses the camera",tracker.running?R-66:R,426,13,ink(on?1:.7),2,tracker.running?160:170);
     if(tracker.running)panel(NSMakeRect(R-58,409,58,24),6,.45);
 
@@ -761,7 +762,7 @@ static NSString *fitted(NSString *str,NSFont *font,double limit){
 @property(nonatomic,strong) NSButton *titles; // English titles, also in the visualizer's settings
 @property(nonatomic,strong) NSButton *gear; // over the visualizer while the pointer moves
 @property(nonatomic,strong) NSSwitch *power,*panelPower; // same choice, player and panel
-@property(nonatomic,strong) NSSegmentedControl *place,*walls,*phones,*zoom;
+@property(nonatomic,strong) NSSegmentedControl *place,*walls,*phones,*ears,*zoom;
 @property(nonatomic,strong) NSSlider *roomy,*voice;
 @property(nonatomic,strong) NSButton *track;
 @property(nonatomic,strong) NSMenuItem *powerItem;
@@ -898,6 +899,7 @@ static Monitor *controls;
     mapping.placement=(int)self.place.selectedSegment;
     mapping.surface=(int)self.walls.selectedSegment;
     mapping.phones=self.phones.selectedSegment==0;
+    mapping.ear=std::clamp<int>((int)self.ears.selectedSegment,0,2);
     mapping.room=round(self.roomy.doubleValue)/50;
     mapping.center=round(self.voice.doubleValue)/100;
     [self apply];
@@ -906,6 +908,7 @@ static Monitor *controls;
     [d setInteger:mapping.placement forKey:@"placement"];
     [d setInteger:mapping.surface forKey:@"surface"];
     [d setInteger:mapping.phones forKey:@"phones"];
+    [d setInteger:mapping.ear forKey:@"earProfile"];
     [d setDouble:round(self.roomy.doubleValue) forKey:@"room"];
     [d setDouble:round(self.voice.doubleValue) forKey:@"center"];
 }
@@ -922,7 +925,7 @@ static Monitor *controls;
 }
 -(void)apply{
     self.power.state=self.panelPower.state=self.powerItem.state=mapping.on?NSControlStateValueOn:NSControlStateValueOff;
-    for(NSControl *c in @[self.place,self.walls,self.phones,self.roomy,self.voice,self.track])c.enabled=mapping.on;
+    for(NSControl *c in @[self.place,self.walls,self.phones,self.ears,self.roomy,self.voice,self.track])c.enabled=mapping.on;
     if(state.room)state.room->set(mapping);
     self.view.needsDisplay=YES;
 }
@@ -986,11 +989,13 @@ static Monitor *controls;
         [c setAccessibilityLabel:name];
         return c;
     };
-    self.place=choice(placementNames(),228,@"Speaker Placement",@"Boundaries behind the speakers leave the bass less space to spread, so it gets stronger. Direction and distance stay the same.",mapping.placement);
-    self.walls=choice(surfaceNames(),264,@"Wall Surface",@"Soft puts absorber panels on the walls. Reflections lose treble, the direct sound does not.",mapping.surface);
-    self.roomy=amount(300,@"Room Reflections",@"Adds wall reflections and reverberation to move the sound out of your head. Start near 50 %.");
-    self.voice=amount(336,@"Center Speaker",@"Plays vocals and other centered sounds from a measured speaker straight ahead. Start near 70 %.");
-    self.phones=choice(@[@"WH-1000XM6",@"Other"],372,@"Headphones",@"Removes the WH-1000XM6's own coloration. Other plays without correction.",!mapping.phones);
+    self.place=choice(placementNames(),224,@"Speaker Placement",@"Boundaries behind the speakers leave the bass less space to spread, so it gets stronger. Direction and distance stay the same.",mapping.placement);
+    self.walls=choice(surfaceNames(),256,@"Wall Surface",@"Soft puts absorber panels on the walls. Reflections lose treble, the direct sound does not.",mapping.surface);
+    self.roomy=amount(288,@"Room Reflections",@"Adds wall reflections and reverberation to move the sound out of your head. Start near 50 %.");
+    self.voice=amount(320,@"Center Speaker",@"Plays vocals and other centered sounds from a measured speaker straight ahead. Start near 70 %.");
+    self.phones=choice(@[@"WH-1000XM6",@"Other"],352,@"Headphones",@"Removes the WH-1000XM6's own coloration. Other plays without correction.",!mapping.phones);
+    self.ears=choice(@[@"Original",@"A 027",@"B 008"],384,@"Ear Profile",
+                     @"Original uses the measured KEMAR response. A 027 and B 008 apply different direct-sound spectral corrections.",1);
     self.connect=[NSButton buttonWithTitle:@"Connect to Music" target:self action:@selector(toggle:)];
     self.connect.frame=NSMakeRect(R-118,38,118,28);
     self.connect.bordered=NO;self.connect.font=face(13);self.connect.contentTintColor=NSColor.whiteColor;
@@ -1021,15 +1026,16 @@ static Monitor *controls;
     if(!demo){
         style.load();
         auto d=NSUserDefaults.standardUserDefaults;
-        Mapping first;
-        [d registerDefaults:@{@"placement":@(first.placement),@"surface":@(first.surface),@"phones":@(first.phones)}];
+        [d registerDefaults:@{@"placement":@1,@"surface":@1,@"phones":@1,
+                              @"room":@30,@"center":@70,@"earProfile":@1}];
         self.place.selectedSegment=std::clamp<NSInteger>([d integerForKey:@"placement"],0,Mapping::placements-1);
         self.walls.selectedSegment=std::clamp<NSInteger>([d integerForKey:@"surface"],0,Mapping::surfaces-1);
         self.phones.selectedSegment=[d integerForKey:@"phones"]?0:1;
+        self.ears.selectedSegment=std::clamp<NSInteger>([d integerForKey:@"earProfile"],0,2);
         self.roomy.doubleValue=[d doubleForKey:@"room"];
         self.voice.doubleValue=[d doubleForKey:@"center"];
     }
-    self.view.settings=@[self.panelPower,self.place,self.walls,self.roomy,self.voice,self.phones,self.track,zoom,titles];
+    self.view.settings=@[self.panelPower,self.place,self.walls,self.roomy,self.voice,self.phones,self.ears,self.track,zoom,titles];
     for(NSView *v in self.view.settings)[v setFrameOrigin:NSMakePoint(v.frame.origin.x+pageW,v.frame.origin.y)];
     for(NSView *v in [self.view.settings arrayByAddingObjectsFromArray:@[self.power,self.connect]])[self.view addSubview:v];
     zoom.font=face(13);zoom.selectedSegmentBezelColor=violet;

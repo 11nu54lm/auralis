@@ -15,3 +15,9 @@ Derived filters select the central position, forward-facing KEMAR and front L/R 
 From [Google Fonts](https://github.com/google/fonts), unmodified, under the [SIL Open Font License 1.1](https://openfontlicense.org). The copyright notice and license of each family are in `fonts/*-OFL.txt`, and in `Fonts` inside the app.
 
 Cormorant Garamond, Instrument Serif, DM Serif Display, Italiana, Great Vibes, Caveat, Shippori Mincho, Kaisei Decol, Yuji Syuku, Klee One.
+
+## Ear Profile A and B
+
+EarCurves.csv was derived from the CIPIC HRTF Database, Copyright (c) 2001 The Regents of the University of California.
+V. R. Algazi, R. O. Duda, D. M. Thompson and C. Avendano, [The CIPIC HRTF Database](https://escholarship.org/uc/item/3d10j9jw), WASPAA 2001.
+[Data and permission notice](https://github.com/amini-allight/cipic-hrtf-database). The table contains processed spectral differences for subjects 027 and 008 relative to the 15-person group listed in ear_curves.py. The original recordings are not included.
