@@ -168,7 +168,7 @@ def plot_ear_filters(folder, output):
     finish(fig, height, output / "audio-ear-correction-ir.png",
            "Normalized to the peak of the windowed direct sound across both ears.")
 
-    table = np.loadtxt(ROOT / "EarCurves.csv", delimiter=",")
+    table = np.loadtxt(ROOT / "filters" / "EarCurves.csv", delimiter=",")
     profiles = table[:, 1:].T.reshape(2, 25, 2, -1)
     curves = profiles[:, profiles.shape[1] // 2]
     centers = np.geomspace(1700, 17000, 600)

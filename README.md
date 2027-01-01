@@ -56,7 +56,7 @@ Move the pointer and click the gear, or press **⌘,**, to choose the layouts, t
 ## Build
 
 ```bash
-make prepare   # downloads about 500 MB of measurements and computes the filters
+make prepare   # downloads about 260 MB of measurements and computes the filters
 make           # builds build/Auralis.app
 make -j4 check # optional, runs the audio checks
 open build/Auralis.app
@@ -82,7 +82,7 @@ A [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/c
 
 ### Audio processing
 
-The [technical notes](docs/AUDIO_PROCESSING.md) give the signal model, filter design equations, correction impulse responses and magnitude responses.
+The [technical notes](docs/AUDIO_PROCESSING.md) list every correction with its equation, and show the impulse responses and magnitude responses in nine figures.
 
 1. **Speakers.** Each channel is convolved with two responses, one per ear, so there are four paths in total. They were measured with a dummy head between two Genelec 8030A speakers at ±30°, 2 m away. The full one-second responses are used, which keeps the time and level differences between the ears and the sound of the measured room. The measurement taken 2° to the side is used, because sounds in the middle then reach both ears at the same time. Remaining level differences between the two speakers are evened out, and the measured reflections between 8 and 50 ms are raised by up to 3 dB.
 2. **Room and center.** Center Speaker and Room Reflections are mixed in when they are above 0 %.
@@ -107,7 +107,7 @@ The filters are computed ahead of time for 44.1, 48, 88.2, 96, 176.4 and 192 kHz
 | **Lock Speakers in Place** | **Off**, on | Swaps the first 45 ms of the response for the one measured at your head angle, in 1° steps up to ±40°. Later reverberation stays fixed. |
 | **Headphones** | **WH-1000XM6**, Other | Other leaves out the headphone correction. |
 
-Defaults are in bold. For sounds in the middle, the placements differ from Free-standing by this many dB, relative to 1 kHz:
+Defaults are in bold. For sounds in the middle, the placements differ from Free-standing by this many dB in 1/3-octave bands, relative to 1 kHz:
 
 | Placement | 50 Hz | 100 Hz | 125 Hz | 250 Hz | 500 Hz | 4 kHz |
 |---|---:|---:|---:|---:|---:|---:|
@@ -115,6 +115,20 @@ Defaults are in bold. For sounds in the middle, the placements differ from Free-
 | **Near Corner** | +10.0 | +7.9 | +7.4 | +2.6 | +0.4 | −0.1 |
 
 The figures describe the filters, not the sound at your ears.
+
+## Source code
+
+| Folder | Contents |
+|---|---|
+| [app](app) | The macOS app: audio tap, player window, room view, visualizer and head tracking |
+| [engine](engine) | Real-time processing in C++: convolution, head tracking, ear profiles and level matching |
+| [filters](filters) | Python scripts that compute the filter banks from the measurements, and the ear profile curves |
+| [tests](tests) | The checks behind `make check` |
+| [tools](tools) | Helpers for measuring and inspecting the app by hand |
+| [docs](docs) | Technical notes, images and the scripts that draw the figures |
+| [fonts](fonts), [logo](logo), [intro](intro) | Typefaces of the visualizer, wordmark and feature overview |
+
+Downloads, filter banks and the built app go to `build/`, which is not part of the repository.
 
 ## Privacy
 
@@ -133,7 +147,7 @@ The figures describe the filters, not the sound at your ears.
 
 ## Credits and license
 
-Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. The ear profiles use [EarCurves.csv](EarCurves.csv), which is included and was derived from the CIPIC HRTF Database, Copyright (c) 2001 The Regents of the University of California. License terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md). The fonts in [fonts](fonts) come from [Google Fonts](https://github.com/google/fonts) under the SIL Open Font License.
+Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. The ear profiles use [EarCurves.csv](filters/EarCurves.csv), which is included and was derived from the CIPIC HRTF Database, Copyright (c) 2001 The Regents of the University of California. License terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md). The fonts in [fonts](fonts) come from [Google Fonts](https://github.com/google/fonts) under the SIL Open Font License.
 
 No license has been chosen for the source code yet.
 

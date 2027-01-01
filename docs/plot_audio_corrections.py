@@ -1,6 +1,5 @@
 """Draw the corrections built into the filter banks. Needs the measurements from make prepare."""
 
-from pathlib import Path
 import sys
 
 import matplotlib.pyplot as plt
@@ -10,18 +9,18 @@ import numpy as np
 from scipy.signal import butter, fftconvolve, sosfiltfilt
 
 from plot_audio_processing import (
-    BACKGROUND, COLORS, DIP, EARS, FFT_SIZE, FREQUENCIES, GRID, LEFT, LIFT, NAMES, RATE, RIGHT, ROOT,
+    BACKGROUND, COLORS, DIP, EARS, FFT_SIZE, LEFT, LIFT, NAMES, RATE, RIGHT, ROOT,
     SUBTEXT, TEXT, ZERO, band_power, cosmetics, figure, finish, frequency_axis, legend, magnitude_db,
     mark, mono, padded, read_bank, run)
 
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "filters"))
 import center as front_speaker
 import ears
 import pair
 import placement
 import room
 import surface
-from xm6 import smoothstep
+from common import GRID, cosine, smoothstep
 
 LIGHT, DARK = "#9a9a9a", "#1f1f1f"
 # Boost and cut, kept apart from the two profile colors.
@@ -43,7 +42,7 @@ def plot_time_structure(folder, output):
     """Where on the time axis each correction acts."""
     ms = np.linspace(0, 100, 4001)
     rows = [
-        ("Ear correction", DIP, (1 - ears_ramp((ms - 8.45) / .65)) * ears_ramp((ms - 2.1) / 1.5),
+        ("Ear correction", DIP, (1 - cosine((ms - 8.45) / .65)) * cosine((ms - 2.1) / 1.5),
          "2.1 to 9.1 ms, direct sound only"),
         ("Early-reflection gain", DARK, smoothstep((ms - 8) / 5) * (1 - smoothstep((ms - 50) / 30)),
          "+3 dB from 13 to 50 ms"),
@@ -76,12 +75,8 @@ def plot_time_structure(folder, output):
            "Blue: selected with Ear Profile. Black: measured response. Gray: modeled room.")
 
 
-def ears_ramp(x):
-    return .5 - .5 * np.cos(np.pi * np.clip(x, 0, 1))
-
-
 def plot_level_matching(folder, output):
-    grid = 20 * 2**(np.arange(961) / 96)
+    grid = GRID
     raw = pair.measured()
     straight = front_speaker.aligned(front_speaker.measured())[front_speaker.TURN]
     done, _ = read_bank(folder, "PairHard")
@@ -97,8 +92,8 @@ def plot_level_matching(folder, output):
     fig.subplots_adjust(left=LEFT, right=RIGHT, bottom=1.16 / height, top=1 - 1.6 / height, wspace=.08)
     for ax, (title, name, a, b, c, d) in zip(axes, cases):
         cosmetics(ax, title, name)
-        before = pair.direct_level(a, grid) - pair.direct_level(b, grid)
-        after = pair.direct_level(c, grid) - pair.direct_level(d, grid)
+        before = pair.direct_level(a) - pair.direct_level(b)
+        after = pair.direct_level(c) - pair.direct_level(d)
         ax.axvspan(800, 12000, color="#000000", alpha=.04, lw=0)
         ax.axhline(0, color=ZERO, lw=1.2)
         ax.plot(grid, before, color=LIGHT, lw=2.4)
@@ -120,7 +115,7 @@ def plot_ear_directions(folder, output):
     base, _ = read_bank(folder, "PairSoft")
     delta = read_bank(folder, "EarPair", is_delta=True)
     times = np.arange(delta.shape[-1]) * 1000 / RATE
-    direct = base[:, :len(times)] * (1 - ears_ramp((times - 8.45) / .65))
+    direct = base[:, :len(times)] * (1 - cosine((times - 8.45) / .65))
     centers = np.geomspace(1700, 17000, 600)
     power = lambda ir: band_power(np.abs(np.fft.rfft(ir, FFT_SIZE))**2, centers)
     change = 10 * np.log10(power(direct + delta) / power(direct))
@@ -154,7 +149,7 @@ def plot_ear_directions(folder, output):
     finish(fig, height, output / "audio-ear-loudspeakers.png",
            "Near ear: same side as the loudspeaker. Far ear: opposite side. Labels: extremes at the near ear. Shaded: 5\N{EN DASH}7.5 kHz.")
 
-    table = np.loadtxt(ROOT / "EarCurves.csv", delimiter=",")
+    table = np.loadtxt(ROOT / "filters" / "EarCurves.csv", delimiter=",")
     curves = table[:, 1:].T.reshape(2, 25, 2, -1)
     height = 7.3
     fig = figure(height, "Ear correction by direction",

@@ -94,11 +94,11 @@ For a mono input $`X_L = X_R = X`$ at $`\theta = 0`$ with Near Wall, this reduce
 H_e = T\,Q \left[ (1-c)\,(P'_{Le} + P'_{Re}) + 2c\,C'_e + \rho\,(R_{Le} + R_{Re}) \right]
 ```
 
-Primes denote responses that include the ear correction. An anti-phase input gives $`S = 0`$ and does not reach the center loudspeaker. Code: [Calypso.hpp](../Calypso.hpp), [EffectiveIR.hpp](../EffectiveIR.hpp).
+Primes denote responses that include the ear correction. An anti-phase input gives $`S = 0`$ and does not reach the center loudspeaker. Code: [Calypso.hpp](../engine/Calypso.hpp), [EffectiveIR.hpp](../engine/EffectiveIR.hpp).
 
 ### Convolution
 
-Each bank is a 2 × 2 FIR system. [Mimo.hpp](../Mimo.hpp) uses uniformly partitioned overlap-add convolution with block size $`N_b`$ and FFT size $`2N_b`$ . For an impulse response of $`N_h`$ samples,
+Each bank is a 2 × 2 FIR system. [Mimo.hpp](../engine/Mimo.hpp) uses uniformly partitioned overlap-add convolution with block size $`N_b`$ and FFT size $`2N_b`$ . For an impulse response of $`N_h`$ samples,
 
 ```math
 Y_e[m,k] = \sum_{i} \sum_{p=0}^{N_p-1} X_i[m-p,k]\, H_{ie}[p,k], \qquad N_p = \left\lceil \frac{N_h}{N_b} \right\rceil
@@ -108,7 +108,7 @@ where $`m`$ is the block, $`k`$ the frequency bin and $`p`$ the partition. Head-
 
 ## Loudspeaker responses
 
-The BRIRs were measured with a KEMAR head-and-torso simulator and Genelec 8030A loudspeakers at 0° and ±30°, at a distance of 2 m. They are one second long. [pair.py](../pair.py) and [center.py](../center.py) process them as follows.
+The BRIRs were measured with a KEMAR head-and-torso simulator and Genelec 8030A loudspeakers at 0° and ±30°, at a distance of 2 m. They are one second long. [pair.py](../filters/pair.py) and [center.py](../filters/center.py) process them as follows.
 
 **Interaural alignment.** The pair uses the measurement taken 2° off the nominal front, where the interaural time differences (ITDs) of the two loudspeakers match. The center response is advanced by 46 µs. This value maximizes its cross-correlation with the phantom center of the pair between 3 and 12 kHz, which limits comb filtering when both are mixed.
 
@@ -152,7 +152,7 @@ T = \left[ \frac{\sum_f f^{-1}\, \frac{1}{2} \sum_{i,e} |P_{ie}^{\mathrm{raw}}(f
 
 ### Head tracking
 
-With Lock Speakers in Place on, [Head.h](../Head.h) estimates yaw from the camera. Zero yaw is the mean of the first 20 detections. It follows slow posture changes within ±15° with a 45 s time constant. A One Euro filter (minimum cutoff 0.7 Hz, speed coefficient 0.12, derivative cutoff 1 Hz) reduces jitter. If the face is lost for more than 0.6 s, yaw decays to zero with a 0.5 s time constant.
+With Lock Speakers in Place on, [Head.h](../app/Head.h) estimates yaw from the camera. Zero yaw is the mean of the first 20 detections. It follows slow posture changes within ±15° with a 45 s time constant. A One Euro filter (minimum cutoff 0.7 Hz, speed coefficient 0.12, derivative cutoff 1 Hz) reduces jitter. If the face is lost for more than 0.6 s, yaw decays to zero with a 0.5 s time constant.
 
 The audio engine limits yaw to ±40°, smooths it with a 30 ms time constant and rounds it to the 1° measurement grid. The angle in use changes only when the smoothed yaw differs from it by more than 0.6°. The loudspeaker responses change only in their early part:
 
@@ -160,7 +160,7 @@ The audio engine limits yaw to ±40°, smooths it with a 30 ms time constant and
 \Delta p_{ie}^{\theta}(t) = \left[ p_{ie}^{\theta}(t) - p_{ie}^{0}(t) \right] \left[ 1 - \sigma\!\left( \frac{t - 35\ \mathrm{ms}}{10\ \mathrm{ms}} \right) \right]
 ```
 
-The late part stays fixed after 45 ms. A change of angle is crossfaded linearly within one audio block. Code: [Turn.hpp](../Turn.hpp), [turns.py](../turns.py).
+The late part stays fixed after 45 ms. A change of angle is crossfaded linearly within one audio block. Code: [Turn.hpp](../engine/Turn.hpp), [turns.py](../filters/turns.py).
 
 ## Ear Profile
 
@@ -187,7 +187,7 @@ The denominator approximates the diffuse-field power over all 1250 measured dire
 D_{n,e} = W(f)\, \mathrm{clip}\!\left( \tilde{D}_{n,e} - \overline{D}_{n,e},\ \pm 8\ \mathrm{dB} \right)
 ```
 
-$`\overline{D}_{n,e}`$ is the mean of $`\tilde{D}_{n,e}`$ over log frequency, weighted by $`W`$ . It removes a broadband level offset. $`W(f)`$ rises from 2.2 to 3.2 kHz and falls from 13.3 to 15.1 kHz. Code: [ear_curves.py](../ear_curves.py). Data: [EarCurves.csv](../EarCurves.csv).
+$`\overline{D}_{n,e}`$ is the mean of $`\tilde{D}_{n,e}`$ over log frequency, weighted by $`W`$ . It removes a broadband level offset. $`W(f)`$ rises from 2.2 to 3.2 kHz and falls from 13.3 to 15.1 kHz. Code: [ear_curves.py](../filters/ear_curves.py). Data: [EarCurves.csv](../filters/EarCurves.csv).
 
 ### Correction impulse response
 
@@ -204,7 +204,7 @@ k(t) = g(t)\, r\!\left( \frac{t - 2.1\ \mathrm{ms}}{1.5\ \mathrm{ms}} \right) \m
 g(t) = 1 - r\!\left( \frac{t - 8.45\ \mathrm{ms}}{0.65\ \mathrm{ms}} \right)
 ```
 
-The factor in $`D`$ is real and zero-phase, so without the second window the corrected direct sound keeps the phase of $`\mathcal{F}\{gh\}`$ . Adding $`k`$ to the BRIR leaves the room response after 9.1 ms unchanged. Code: [ears.py](../ears.py), [Ear.hpp](../Ear.hpp).
+The factor in $`D`$ is real and zero-phase, so without the second window the corrected direct sound keeps the phase of $`\mathcal{F}\{gh\}`$ . Adding $`k`$ to the BRIR leaves the room response after 9.1 ms unchanged. Code: [ears.py](../filters/ears.py), [Ear.hpp](../engine/Ear.hpp).
 
 ![Correction impulse responses of both profiles at the left and right ear](images/audio-ear-correction-ir.png)
 
@@ -250,7 +250,7 @@ For 6 kHz Dip, the notch stays near 6 kHz while the source is in front or on the
 
 ## Modeled room response
 
-[room.py](../room.py) generates $`R_{ie}`$ for a 5.2 × 5.25 × 2.5 m room. It is a model, not a measurement of a real room.
+[room.py](../filters/room.py) generates $`R_{ie}`$ for a 5.2 × 5.25 × 2.5 m room. It is a model, not a measurement of a real room.
 
 Early reflections come from the image-source method up to fourth order, with excess delays up to 36 ms. An image source at distance $`r`$ with $`n_x, n_y, n_z`$ wall reflections per axis has the delay and gain
 
@@ -295,7 +295,7 @@ In the modeled early reflections, $`n`$ is the number of wall reflections of eac
 n(t) = \mathrm{clip}\!\left( 1 + \nu\, \frac{t - 13\ \mathrm{ms}}{t_r},\ 1,\ 16 \right) \sigma\!\left( \frac{t - 8\ \mathrm{ms}}{5\ \mathrm{ms}} \right), \qquad t_r = \frac{4V}{S_r\, c_0} = 7.45\ \mathrm{ms}
 ```
 
-$`t_r`$ is the mean time between reflections for room volume $`V`$ and surface area $`S_r`$ , and $`\nu = 0.49`$ is the share of the surface taken by the four walls. Zero-phase filters for integer $`n`$ are interpolated over time. The modeled reverberation decays faster by the same rate in each band. The direct sound is unchanged, and the level is not compensated in the bank. Code: [surface.py](../surface.py).
+$`t_r`$ is the mean time between reflections for room volume $`V`$ and surface area $`S_r`$ , and $`\nu = 0.49`$ is the share of the surface taken by the four walls. Zero-phase filters for integer $`n`$ are interpolated over time. The modeled reverberation decays faster by the same rate in each band. The direct sound is unchanged, and the level is not compensated in the bank. Code: [surface.py](../filters/surface.py).
 
 The reverberation time with Soft follows from the added decay rate:
 
@@ -344,7 +344,7 @@ E_{\mathrm{pl}}(f) = \frac{6.8\ \mathrm{dB}}{1 + (f / 178\ \mathrm{Hz})^3}\; \si
 U(f) = -0.0775\; H_{\mathrm{HP},2}(f;\, 23\ \mathrm{Hz})\; H_{\mathrm{LP},6}(f;\, 47\ \mathrm{Hz})\; e^{-j 2\pi f \cdot 6.08\ \mathrm{ms}}
 ```
 
-with Butterworth filters of second and sixth order. Polarity and delay are chosen so that it adds to the measured center response. $`U`$ enters before the output EQ and is identical at both ears. Code: [placement.py](../placement.py).
+with Butterworth filters of second and sixth order. Polarity and delay are chosen so that it adds to the measured center response. $`U`$ enters before the output EQ and is identical at both ears. Code: [placement.py](../filters/placement.py).
 
 ![EQ curves of Near Wall and Near Corner and the resulting low-frequency responses](images/audio-placement.png)
 
@@ -359,7 +359,7 @@ a(f) = 10^{(M(f) - 4)/20}, \qquad
 E_{\mathrm{hp}}(f) = 20 \log_{10} \frac{(1+\lambda)\, a}{a^2 + \lambda} \left[ 1 - \sigma\!\left( \frac{f - 5.5\ \mathrm{kHz}}{6\ \mathrm{kHz}} \right) \right], \qquad \lambda = 0.035
 ```
 
-The inverse is limited to the range from −10 to +4 dB before the fade. The correction ends at 11.5 kHz, because the response above depends strongly on headphone fit. The combined curve becomes a 90 ms minimum-phase FIR through the real cepstrum. Code: [xm6.py](../xm6.py).
+The inverse is limited to the range from −10 to +4 dB before the fade. The correction ends at 11.5 kHz, because the response above depends strongly on headphone fit. The combined curve becomes a 90 ms minimum-phase FIR through the real cepstrum. Code: [xm6.py](../filters/xm6.py).
 
 ![Output EQ, end-to-end response and the change caused by each ear profile](images/audio-eq-and-output.png)
 
@@ -377,7 +377,7 @@ The ±30° pair contributes its own correction, and the modeled room response is
 
 ## Loudness matching and peak control
 
-The stage after the EQ is signal-dependent and not included in the figures. [Level.hpp](../Level.hpp) measures A-weighted energy, summed over both channels, at the input and output. It averages each with a time constant of 3 s:
+The stage after the EQ is signal-dependent and not included in the figures. [Level.hpp](../engine/Level.hpp) measures A-weighted energy, summed over both channels, at the input and output. It averages each with a time constant of 3 s:
 
 ```math
 \overline{E}[m] = e^{-\Delta t / 3\,\mathrm{s}}\, \overline{E}[m-1] + \left( 1 - e^{-\Delta t / 3\,\mathrm{s}} \right) E[m], \qquad
@@ -418,7 +418,7 @@ uv run --no-project --python 3.11 --with matplotlib --with numpy --with fonttool
 
 The first script draws Figures 3, 4 and 9, and the second draws the others. Both use Futura Condensed Medium, which is part of macOS, and print the values quoted here.
 
-`make -j4 check` verifies the filters and the engine. [check_ears.py](../check_ears.py) compares the correction banks at all six sample rates with the design. [check_ears.cpp](../check_ears.cpp) and [check_ir.cpp](../check_ir.cpp) compare the engine's impulse response with the linear model, with a maximum sample error below 2 × 10⁻⁶.
+`make -j4 check` verifies the filters and the engine. [check_ears.py](../tests/check_ears.py) compares the correction banks at all six sample rates with the design. [check_ears.cpp](../tests/check_ears.cpp) and [check_ir.cpp](../tests/check_ir.cpp) compare the engine's impulse response with the linear model, with a maximum sample error below 2 × 10⁻⁶.
 
 ## References
 
