@@ -17,7 +17,7 @@ struct Mapping {
     int phones=1;      // 0 no correction, 1 WH-1000XM6
     float room=0;      // 1 is the bank level, 50 % in the UI
     float center=0;    // share of (L+R)/2 moved from the stereo pair to the front speaker
-    int ear=0;        // Original, CIPIC 027, CIPIC 008
+    int ear=0;         // Measured, 6 kHz Dip (CIPIC 027), 6 kHz Lift (CIPIC 008)
     static constexpr int placements=3,surfaces=2,tones=6;
     int tone()const{return 3*phones+placement;}
     static const char *suffix(int surface){return surface?"Soft":"Hard";}

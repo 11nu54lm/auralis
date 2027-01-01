@@ -3,7 +3,7 @@
 #include <string>
 #include <cstdint>
 
-// Precomputed differences relative to Original. Both wall surfaces share
+// Precomputed differences relative to Measured. Both wall surfaces share
 // the same direct-sound correction. No file I/O or allocation during render.
 struct EarDeltas {
     static constexpr unsigned views=81, profiles=2;

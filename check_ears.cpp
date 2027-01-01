@@ -30,7 +30,7 @@ static void run(unsigned rate,unsigned B){
         EffectiveIR ref("build",rate,m);
         for(size_t j=0;j<actual.size();j++)
             worst=std::max(worst,std::abs(double(actual[j])-.125*ref.trim*ref.path[2*src+j%2][j/2]));
-        // Flat EQ and no Center. Subtract Original to isolate the angle-dependent FIR.
+        // Flat EQ and no Center. Subtract Measured to isolate the angle-dependent FIR.
         m.phones=0;m.center=0;m.room=0;
         for(int yaw:{-40,11,40}){
             m.ear=0;auto original=response(m,yaw,src);

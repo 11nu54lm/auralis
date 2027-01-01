@@ -16,8 +16,8 @@ From [Google Fonts](https://github.com/google/fonts), unmodified, under the [SIL
 
 Cormorant Garamond, Instrument Serif, DM Serif Display, Italiana, Great Vibes, Caveat, Shippori Mincho, Kaisei Decol, Yuji Syuku, Klee One.
 
-## Ear Profile A and B
+## Ear profiles 6 kHz Dip (CIPIC 027) and 6 kHz Lift (CIPIC 008)
 
 EarCurves.csv was derived from the CIPIC HRTF Database, Copyright (c) 2001 The Regents of the University of California.
 V. R. Algazi, R. O. Duda, D. M. Thompson and C. Avendano, [The CIPIC HRTF Database](https://escholarship.org/uc/item/3d10j9jw), WASPAA 2001.
-[Data and permission notice](https://github.com/amini-allight/cipic-hrtf-database). The table contains processed spectral differences for subjects 027 and 008 relative to the 15-person group listed in ear_curves.py. The original recordings are not included.
+[Data](https://github.com/amini-allight/cipic-hrtf-database) and [permission notice](https://github.com/amini-allight/cipic-hrtf-database/blob/HEAD/read_me.txt), which allows reproduction and use for any purpose when the copyright notice is included. The table contains processed spectral differences for subjects 027 and 008 relative to the 15-person group listed in ear_curves.py. The original recordings are not included.

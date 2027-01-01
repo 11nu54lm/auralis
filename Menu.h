@@ -994,8 +994,11 @@ static Monitor *controls;
     self.roomy=amount(288,@"Room Reflections",@"Adds wall reflections and reverberation to move the sound out of your head. Start near 50 %.");
     self.voice=amount(320,@"Center Speaker",@"Plays vocals and other centered sounds from a measured speaker straight ahead. Start near 70 %.");
     self.phones=choice(@[@"WH-1000XM6",@"Other"],352,@"Headphones",@"Removes the WH-1000XM6's own coloration. Other plays without correction.",!mapping.phones);
-    self.ears=choice(@[@"Original",@"A 027",@"B 008"],384,@"Ear Profile",
-                     @"Original uses the measured KEMAR response. A 027 and B 008 apply different direct-sound spectral corrections.",1);
+    self.ears=choice(@[@"Measured",@"6 kHz Dip",@"6 kHz Lift"],384,@"Ear Profile",
+                     @"Compare the measured response with two direction-dependent direct-sound corrections.",1);
+    [self.ears setToolTip:@"Measured KEMAR response." forSegment:0];
+    [self.ears setToolTip:@"CIPIC 027. Reduces the response around 6 kHz for a centered speaker straight ahead." forSegment:1];
+    [self.ears setToolTip:@"CIPIC 008. Lifts the right-ear response from 5 to 8 kHz for a centered speaker straight ahead." forSegment:2];
     self.connect=[NSButton buttonWithTitle:@"Connect to Music" target:self action:@selector(toggle:)];
     self.connect.frame=NSMakeRect(R-118,38,118,28);
     self.connect.bordered=NO;self.connect.font=face(13);self.connect.contentTintColor=NSColor.whiteColor;

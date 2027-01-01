@@ -19,7 +19,7 @@
 | Feature | What it does |
 |---|---|
 | **Spatial Mapping** | Plays the music through a measured pair of Genelec 8030A speakers in front of you. On is matched to the loudness of off, or lower when peaks would clip |
-| **Ear Profile** | Selects Original, A 027, or B 008 for the direct sound of the virtual speakers |
+| **Ear Profile** | Selects Measured, 6 kHz Dip, or 6 kHz Lift for the direct sound of the virtual speakers |
 | **Speaker Placement** | Free-standing, near a wall or near a corner. Walls behind the speakers strengthen the bass |
 | **Wall Surface** | Hard walls, or soft ones with absorber panels that take treble out of the reflections |
 | **Room Reflections** | Adds the wall reflections and reverberation of a modeled 5.2 × 5.25 m room |
@@ -82,6 +82,8 @@ A [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/c
 
 ### Audio processing
 
+The [technical notes (Japanese)](docs/AUDIO_PROCESSING.ja.md) explain the signal path with plots of the correction impulse responses and frequency responses.
+
 1. **Speakers.** Each channel is convolved with two responses, one per ear, so there are four paths in total. They were measured with a dummy head between two Genelec 8030A speakers at ±30°, 2 m away. The full one-second responses are used, which keeps the time and level differences between the ears and the sound of the measured room. The measurement taken 2° to the side is used, because sounds in the middle then reach both ears at the same time. Remaining level differences between the two speakers are evened out, and the measured reflections between 8 and 50 ms are raised by up to 3 dB.
 2. **Room and center.** Center Speaker and Room Reflections are mixed in when they are above 0 %.
 3. **Equalizer.** One filter, the same for both ears, shapes the bass for the speaker placement and corrects the headphones. The WH-1000XM6 correction ranges from −7.4 to +3.4 dB and fades out between 5.5 and 11.5 kHz, where the response depends on how the headphones sit.
@@ -91,7 +93,7 @@ The filters are computed ahead of time for 44.1, 48, 88.2, 96, 176.4 and 192 kHz
 
 ### Ear profiles
 
-**Original** uses the measured KEMAR speaker response. **A 027** and **B 008** add different direction-dependent spectral corrections to the direct sound, derived from the CIPIC database. The new-install defaults are **A 027**, **Near Wall**, **Soft**, **Room Reflections 30%**, **Center Speaker 70%**, and standard **WH-1000XM6** compensation. Use the same passage and playback level to compare profiles. The profiles reflect measurements of other listeners, so the best fit varies.
+**Measured** uses the KEMAR speaker response. **6 kHz Dip** (CIPIC 027) and **6 kHz Lift** (CIPIC 008) add direction-dependent spectral corrections to the direct sound. The new-install defaults are **Near Wall**, **Soft**, **Room Reflections 30%**, **Center Speaker 70%**, **6 kHz Dip**, and standard **WH-1000XM6** compensation. Use the same passage and playback level to compare profiles. The profiles reflect measurements of other listeners, so the best fit varies.
 
 ### Settings
 
@@ -101,7 +103,7 @@ The filters are computed ahead of time for 44.1, 48, 88.2, 96, 176.4 and 192 kHz
 | **Wall Surface** | Hard, **Soft** | Soft takes up to 2 dB of treble out of the reflections with each bounce off a wall, mostly above 1 kHz. The direct sound is the same. |
 | **Room Reflections** | 0–100% (**30%**) | Adds modeled reflections up to 36 ms, then reverberation of about 0.4 s. It leaves out the bass below 130 Hz. |
 | **Center Speaker** | 0–100% (**70%**) | Moves the shared signal from the stereo pair to the measured speaker at 0°. |
-| **Ear Profile** | Original, **A 027**, B 008 | Changes direct-sound spectra for each virtual speaker direction. |
+| **Ear Profile** | Measured, **6 kHz Dip**, 6 kHz Lift | Changes direct-sound spectra for each virtual speaker direction. |
 | **Lock Speakers in Place** | **Off**, on | Swaps the first 45 ms of the response for the one measured at your head angle, in 1° steps up to ±40°. Later reverberation stays fixed. |
 | **Headphones** | **WH-1000XM6**, Other | Other leaves out the headphone correction. |
 
@@ -131,7 +133,7 @@ The figures describe the filters, not the sound at your ears.
 
 ## Credits and license
 
-Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. Their license terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md). The fonts in [fonts](fonts) come from [Google Fonts](https://github.com/google/fonts) under the SIL Open Font License.
+Speaker measurements are by Hagen Wierstorf, TU Berlin ([Zenodo 160761](https://doi.org/10.5281/zenodo.160761)). Headphone measurements are by [Kuulokenurkka](https://kuulokenurkka.com/en/review-sony-wh-1000xm6/). Neither dataset is included in this repository. The ear profiles use [EarCurves.csv](EarCurves.csv), which is included and was derived from the CIPIC HRTF Database, Copyright (c) 2001 The Regents of the University of California. License terms, including an unresolved non-commercial notice, are in [ATTRIBUTION.md](ATTRIBUTION.md). The fonts in [fonts](fonts) come from [Google Fonts](https://github.com/google/fonts) under the SIL Open Font License.
 
 No license has been chosen for the source code yet.
 
